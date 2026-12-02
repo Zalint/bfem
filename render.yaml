@@ -8,7 +8,7 @@ services:
   - type: web
     name: bfem-app
     runtime: node
-    plan: free
+    plan: starter        # 7 $/mois : pas de mise en veille (l'offre free s'endort après un moment d'inactivité)
     buildCommand: npm ci --omit=dev
     startCommand: node server/index.js
     healthCheckPath: /api/health
