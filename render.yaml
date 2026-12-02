@@ -33,5 +33,6 @@ databases:
   # Une base payante : l'offre gratuite de Render expire au bout de 30 jours et effacerait les comptes.
   - name: bfem-db
     plan: basic-256mb
+    diskSizeGB: 1        # comptes et progression : quelques Mo, 1 Go suffit largement
     databaseName: bfem
     user: bfem
