@@ -23,11 +23,11 @@ try {
 </script>
 <link rel="stylesheet" href="css/style.css">
 </head>
-<body data-sub="math">
+<body data-sub="math" class="gate">
 
 <a class="skip" href="#main">Aller au contenu</a>
 
-<main id="main" tabindex="-1"></main>
+<main id="main" tabindex="-1"><div class="boot" role="status" aria-label="Chargement"><span class="spin" aria-hidden="true"></span></div></main>
 
 <nav class="tabbar" id="tabbar" aria-label="Matières"></nav>
 
@@ -68,9 +68,14 @@ try {
 <dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
   <div class="sheet-in">
     <div class="sheet-head">
-      <h2 id="sheet-title">Infos et réglages</h2>
+      <h2 id="sheet-title">Mon compte et réglages</h2>
       <button class="icon-btn" id="sheet-close" type="button" aria-label="Fermer"></button>
     </div>
+
+    <section id="sec-account" hidden>
+      <h3>Mon compte</h3>
+      <div id="acct"></div>
+    </section>
 
     <section id="sec-theme">
       <h3>Apparence</h3>
@@ -116,8 +121,7 @@ try {
 
 <noscript><p class="noscript">Cette application a besoin de JavaScript pour fonctionner.</p></noscript>
 
-<script src="data/data.js"></script>
-<script src="js/config.js"></script>
 <script src="js/app.js"></script>
+<script src="js/account.js"></script>
 </body>
 </html>

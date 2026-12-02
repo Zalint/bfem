@@ -1,74 +1,95 @@
 # Annales BFEM
 
-Application web pour réviser avec les annales du BFEM (Sénégal), de 1998 à 2022. Elle contient 233 exercices de mathématiques, de physique-chimie et de SVT, classés par chapitre et par année. Elle est pensée pour le téléphone et fonctionne sans connexion une fois les énoncés téléchargés.
+Application web pour réviser avec les annales du BFEM (Sénégal), de 1998 à 2022 : 233 exercices de mathématiques, de physique-chimie et de SVT, classés par chapitre et par année. Elle est pensée pour le téléphone et fonctionne sans connexion une fois les énoncés téléchargés.
 
-Le site est un site statique (aucune étape de build). Un petit service optionnel (dossier `server/`) crée des variantes d'exercices de physique-chimie avec OpenAI.
+Le projet a deux modes.
+
+- **Service web (recommandé)** : un serveur Node sert le site, gère les comptes dans Postgres et crée les variantes d'exercices avec OpenAI. Le site entier est réservé aux comptes validés par l'administrateur.
+- **Site statique** : sans serveur (GitHub Pages, site statique Render), l'application fonctionne comme avant, sans comptes. La progression reste sur l'appareil.
+
+## Profils et accès
+
+| Profil | Ce qu'il peut faire |
+|---|---|
+| Élève | voir les exercices, enregistrer sa progression dans son compte, rejoindre une classe avec un code |
+| Professeur | tout ce que fait un élève, plus : créer des classes, suivre les exercices faits par ses élèves, créer des variantes d'exercices de physique-chimie (et les télécharger en PDF) |
+| Administrateur | valider ou refuser les nouveaux comptes, changer un profil, créer un mot de passe temporaire, supprimer un compte |
+
+Tout le monde peut créer un compte depuis le site en choisissant « Élève » ou « Professeur » et un mot de passe. Le compte reste « en attente » : il ne voit aucun exercice tant que l'administrateur ne l'a pas validé. Le profil administrateur ne se demande pas depuis le site.
+
+Il n'y a pas d'adresse e-mail. Un mot de passe oublié se remplace par l'administrateur (« Nouveau mot de passe » : un mot de passe temporaire est affiché une fois, la personne en choisit un autre à sa prochaine connexion).
+
+Un élève qui rejoint une classe permet à son professeur de voir les exercices qu'il a faits (jamais ses favoris). Il peut quitter la classe à tout moment.
 
 ## Ce que l'application permet
 
 - Choisir une matière avec la barre du bas, puis un chapitre, une année ou une recherche libre (« Thalès », « lentille », « immunité »).
 - Ouvrir un énoncé en plein écran, le zoomer (pincer, toucher deux fois ou boutons + et −), passer à l'exercice précédent ou suivant (boutons ou balayage).
-- Marquer un exercice comme fait, le garder en favori, suivre sa progression par matière et par chapitre.
+- Marquer un exercice comme fait, le garder en favori, suivre sa progression par matière et par chapitre. Avec un compte, tout est retrouvé sur tous les appareils.
 - Partager le lien d'un exercice, par exemple sur WhatsApp.
-- Choisir l'apparence dans le bouton « i » : clair par défaut, sombre ou automatique (suit le téléphone).
-- Télécharger tous les énoncés (environ 18 Mo) depuis le bouton « i » pour réviser sans internet, puis installer l'application sur l'écran d'accueil.
-- En physique-chimie : créer une variante de l'exercice (plus facile, similaire ou plus difficile), lire son corrigé et la télécharger en PDF.
+- Choisir l'apparence : clair par défaut, sombre ou automatique.
+- Télécharger tous les énoncés (environ 18 Mo) pour réviser sans internet, puis installer l'application sur l'écran d'accueil.
+- Professeurs : créer une variante d'un exercice de physique-chimie (plus facile, similaire ou plus difficile), lire son corrigé, la télécharger en PDF. Les variantes sont conservées 7 jours sur l'appareil.
 
-La progression, les favoris et les variantes restent sur l'appareil (stockage local du navigateur). Les variantes sont conservées 7 jours.
-
-## Variantes d'exercices (physique-chimie)
-
-Le bouton « Variante » apparaît dans un exercice de physique-chimie quand l'adresse du service est configurée. Le site envoie seulement l'identifiant de l'exercice et le niveau. Le service lit l'énoncé (image et texte) dans les fichiers du dépôt, interroge OpenAI et renvoie l'énoncé et le corrigé. Le PDF est fabriqué par le même service (police DejaVu, qui contient les indices, exposants et lettres grecques).
-
-La clé OpenAI reste sur le serveur, dans la variable d'environnement `OPENAI_API_KEY`. Elle ne doit jamais être écrite dans le dépôt ni dans le site.
+## Variables d'environnement
 
 | Variable | Rôle | Valeur par défaut |
 |---|---|---|
-| `OPENAI_API_KEY` | clé OpenAI (obligatoire) | aucune |
+| `DATABASE_URL` | adresse de la base Postgres (obligatoire en production) | aucune |
+| `ADMIN_USERNAME` | identifiant de l'administrateur créé au démarrage | `admin` |
+| `ADMIN_PASSWORD` | mot de passe de l'administrateur (8 caractères au moins). Le compte n'est créé que s'il n'existe pas : changer cette variable ensuite ne modifie pas le mot de passe | aucune |
+| `OPENAI_API_KEY` | clé OpenAI pour les variantes | aucune (variantes désactivées) |
 | `OPENAI_MODEL` | modèle utilisé | `gpt-5.5` |
 | `OPENAI_REASONING` | effort de réflexion des modèles gpt-5 | `low` |
-| `ALLOWED_ORIGINS` | adresses du site autorisées, séparées par des virgules | `https://bfem.onrender.com` et localhost |
-| `RATE_PER_15MIN` | demandes par personne et par 15 minutes | 12 |
-| `RATE_PER_DAY` | demandes par personne et par jour | 60 |
-| `GLOBAL_PER_DAY` | demandes totales par jour, pour limiter la facture | 400 |
+| `SITE_PRIVATE` | `0` pour laisser les exercices visibles sans compte | site privé |
+| `VARIANTS_PUBLIC` | `1` pour autoriser les variantes sans compte de professeur | réservé aux profs |
+| `RATE_PER_15MIN`, `RATE_PER_DAY`, `USER_PER_DAY`, `GLOBAL_PER_DAY` | limites de variantes par adresse, par utilisateur et par jour au total | 12, 60, 30, 400 |
+| `ALLOWED_ORIGINS` | autres origines autorisées pour les requêtes d'écriture, séparées par des virgules | aucune |
 
-Pour tester en local (PowerShell) :
+Les clés et mots de passe ne s'écrivent jamais dans le dépôt : seulement dans les variables d'environnement du serveur.
+
+## Tester en local
 
 ```
 npm install
-$env:OPENAI_API_KEY = "votre clé"; npm start
-python -m http.server 8123
+npm start
 ```
 
-Puis ouvrir http://localhost:8123 : en local, l'application cherche le service sur le port 8787 (ou sur `?api=http://localhost:PORT`).
-
-Pour la mise en ligne, créer sur Render un service web à partir de `render.yaml` (nom `bfem-api`), saisir `OPENAI_API_KEY` dans Environment, puis renseigner l'adresse du service dans `js/config.js` (champ `url` hors localhost).
-
-## Mettre le site en ligne
-
-Le site statique est publié sur Render (Static Site, branche `main`, dossier de publication `.`, déploiement automatique à chaque `git push`). GitHub Pages convient aussi : Settings, Pages, branche `main`, dossier `/ (root)`. Tous les chemins sont relatifs.
-
-## Tester le site en local
+Ouvrir http://localhost:8787. Sans `DATABASE_URL`, le serveur utilise PGlite (un vrai Postgres en WebAssembly, stocké dans `.data/`), donc rien d'autre à installer. Pour créer un administrateur de test et activer les variantes (PowerShell) :
 
 ```
-python -m http.server 8123
+$env:ADMIN_PASSWORD = "mot de passe de test"; $env:OPENAI_API_KEY = "votre clé"; npm start
 ```
 
-Puis ouvrir http://localhost:8123. Le mode hors connexion exige `https` ou `localhost`.
+## Mise en ligne sur Render
+
+1. Créer la base Postgres (`bfem-db`) et le service web (`bfem-app`), par exemple avec « New, Blueprint » à partir de `render.yaml`. Choisir une base payante : l'offre gratuite expire au bout de 30 jours et effacerait les comptes.
+2. Dans Environment du service, saisir `ADMIN_PASSWORD` et `OPENAI_API_KEY`.
+3. Se connecter avec l'identifiant `admin`, puis valider les premiers comptes dans Mon compte, Administration.
+
+Chaque `git push` sur `main` redéploie le service.
 
 ## Organisation des fichiers
 
 | Chemin | Rôle |
 |---|---|
-| `index.html` | page unique |
-| `css/style.css` | styles, thèmes clair et sombre, couleur par matière |
-| `js/app.js` | navigation, recherche, visionneuse, progression, variantes, téléchargement hors connexion |
-| `js/config.js` | adresse du service de variantes |
-| `data/data.js` | chapitres, exercices et textes de recherche |
-| `img/` | les 240 énoncés (images WebP, une par page ou extrait) |
+| `index.html`, `css/style.css` | page unique et styles (thèmes clair et sombre) |
+| `js/app.js` | navigation, recherche, visionneuse, progression, variantes, mode hors connexion |
+| `js/account.js` | connexion, création de compte, attente de validation, administration, classes, synchronisation |
+| `data/data.js` | chapitres, exercices et textes de recherche (servi seulement aux comptes validés) |
+| `img/` | les 240 énoncés (images WebP) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | mode hors connexion et installation |
-| `server/index.js`, `package.json`, `render.yaml` | service de variantes et de PDF |
+| `server/` | service web : `index.js` (démarrage), `accounts.js`, `admin.js`, `classes.js`, `variants.js`, `db.js`, `limits.js`, `data.js` |
+| `render.yaml`, `package.json` | déploiement Render |
 | `tools/extract_from_html.py` | régénère `img/` et `data/data.js` depuis le fichier `BFEM_Annales_Interactives.html` d'origine |
+
+## Sécurité en bref
+
+- Mots de passe hachés avec scrypt, sel aléatoire. Sessions par cookie `HttpOnly`, `SameSite=Lax` et `Secure` en HTTPS ; seule l'empreinte du jeton est en base.
+- Limites d'essais de connexion par adresse et par identifiant, limites de création de comptes et de variantes.
+- Les requêtes d'écriture venant d'un autre site sont refusées.
+- Les exercices (données et images) ne sont servis qu'aux comptes validés. À la déconnexion, la progression et les énoncés enregistrés pour le hors connexion sont retirés de l'appareil.
+- Les variantes et leurs corrigés sont écrits par une IA et doivent être vérifiés.
 
 ## Mettre à jour les données
 
@@ -78,8 +99,8 @@ Pour ajouter des années ou corriger un classement, régénérer les données à
 python -X utf8 tools/extract_from_html.py chemin/vers/BFEM_Annales_Interactives.html .
 ```
 
-Après une mise à jour de `sw.js`, de `index.html` ou des fichiers listés dans `SHELL_FILES`, changer `SHELL = 'bfem-shell-v2'` en `v3` pour que les téléphones rechargent la nouvelle version.
+Après une mise à jour de `sw.js`, de `index.html` ou des fichiers listés dans `SHELL_FILES`, changer `SHELL = 'bfem-shell-v3'` en `v4` pour que les téléphones rechargent la nouvelle version.
 
 ## Source
 
-Le Funambule, Synthèse 2023, recueil des épreuves du BFEM. Le classement par chapitre suit les ressources du programme de 3e (référence 2025). Aucun sujet 2023 à 2025 ni aucun corrigé officiel n'est inclus. Les variantes et leurs corrigés sont écrits par une IA et doivent être vérifiés.
+Le Funambule, Synthèse 2023, recueil des épreuves du BFEM. Le classement par chapitre suit les ressources du programme de 3e (référence 2025). Aucun sujet 2023 à 2025 ni aucun corrigé officiel n'est inclus.

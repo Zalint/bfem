@@ -3,10 +3,9 @@
 (function () {
   'use strict';
 
-  var DATA = window.BFEM_DATA;
-  var META = window.BFEM_META || { images: 0, bytes: 0 };
+  var DATA = null;           // chargé après la connexion : data/data.js est réservé aux comptes validés
+  var META = { images: 0, bytes: 0 };
   var main = document.getElementById('main');
-  if (!DATA) { main.textContent = 'Les données de l\'application sont introuvables.'; return; }
 
   /* ---------- Outils ---------- */
   var $ = function (id) { return document.getElementById(id); };
@@ -29,6 +28,14 @@
     minus: '<path d="M5 12h14"/>',
     math: '<path d="M3 13l3-2 4 9 6-16h5"/>',
     flask: '<path d="M9 3h6M10 3v6.5L4.7 18.2A2 2 0 0 0 6.4 21h11.2a2 2 0 0 0 1.7-2.8L14 9.5V3M7.5 15h9"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeoff: '<path d="M3 3l18 18M10.6 10.6a3 3 0 0 0 4.2 4.2M9.9 5.2A9.9 9.9 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.1 6.1A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.1-.9"/>',
+    hourglass: '<path d="M6 2h12M6 22h12M7 2v4.5L12 12l-5 5.5V22M17 2v4.5L12 12l5 5.5V22"/>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
+    shield: '<path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6z"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 21a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 21a6.5 6.5 0 0 0-4-6"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
     phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/>',
     sparkle: '<path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="m19 15 .7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/>',
     download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
@@ -70,9 +77,13 @@
     { id: 'svt', short: 'SVT', icon: 'leaf', ph: 'Ex. immunité, rein, roches…' }
   ];
   var BYID = new Map();
+  var imageUrls = [];        // remplie par prepareData()
   var byYearDesc = function (a, b) { return b.year - a.year || a.p - b.p; };
   var byPage = function (a, b) { return a.p - b.p; };
 
+  var TOTAL = 0;
+  function prepareData(data) {
+  DATA = data;
   SUBS.forEach(function (s) {
     var d = DATA[s.id];
     d.id = s.id;
@@ -89,8 +100,12 @@
     d.sorted = d.exercises.slice().sort(byYearDesc);
     d.years = Array.from(new Set(d.exercises.map(function (e) { return e.year; }))).sort(function (a, b) { return b - a; });
   });
-  var TOTAL = BYID.size;
-  var code = function (id) { return (id === '0' || id === 'X') ? 'Σ' : id; };
+  TOTAL = BYID.size;
+  imageUrls.length = 0;
+  BYID.forEach(function (e) { e.images.forEach(function (im) { imageUrls.push(new URL(im.src, document.baseURI).href); }); });
+  META = window.BFEM_META || META;
+  }
+  var code =function (id) { return (id === '0' || id === 'X') ? 'Σ' : id; };
 
   /* ---------- État enregistré ---------- */
   var KEY = 'bfem:v1';
@@ -102,7 +117,8 @@
   /* ---------- Adresses ---------- */
   function parse(hash) {
     var p = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-    var r = { sub: null, ctx: null, val: null, ex: null };
+    var r = { sub: null, ctx: null, val: null, ex: null, page: null, args: [] };
+    if (p[0] === 'admin' || p[0] === 'classes') { r.page = p.shift(); r.args = p; return r; }   // pages des comptes
     if (!p.length || !DATA[p[0]]) return r;
     var dec = function (s) { try { return decodeURIComponent(s); } catch (_) { return s; } };
     r.sub = p.shift();
@@ -159,8 +175,27 @@
     if (a) fresh = true;
   });
 
+  /** Pages des comptes (administration, classes) : dessinées par account.js dans la zone principale. */
+  function showPage(r) {
+    var acc = window.BFEM_ACCOUNT;
+    if (!acc || !acc.canOpenPage(r.page)) { history.replaceState(null, '', '#/' + (DATA[S.last] ? S.last : 'math')); return route(); }
+    if (cur.key) scrollMem.set(cur.key, window.scrollY);
+    prevBase = baseHash;
+    cur = { key: 'page|' + location.hash, type: 'page', sub: S.last, ctx: null, val: null, q: '' };
+    baseHash = location.hash;
+    document.body.dataset.sub = S.last;
+    renderTabs(null);
+    closeViewer();
+    acc.renderPage(r, { prevBase: prevBase });
+    document.title = acc.pageTitle(r) + ' · Annales BFEM';
+    window.scrollTo(0, 0);
+    fresh = false;
+    first = false;
+  }
+
   function route() {
     var r = parse(location.hash);
+    if (r.page) return showPage(r);
     if (!r.sub) { history.replaceState(null, '', build({ sub: DATA[S.last] ? S.last : 'math' })); r = parse(location.hash); }
     S.last = r.sub;
     document.body.dataset.sub = r.sub;
@@ -233,7 +268,7 @@
         el('div', { class: 'brandrow' },
           el('span', { class: 'logo', 'aria-hidden': 'true' }, 'BFEM'),
           el('span', { class: 'name' }, 'Annales BFEM'),
-          el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Infos, hors connexion et progression', html: icon('info'), onclick: openSheet })),
+          el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Mon compte et réglages', html: icon('user'), onclick: openSheet })),
         el('h1', null, d.name),
         el('div', { class: 'stats', id: 'stats' }),
         el('div', { class: 'pbar', id: 'pbar', role: 'progressbar', 'aria-label': 'Exercices faits', 'aria-valuemin': '0' }, el('i')),
@@ -382,7 +417,7 @@
       el('header', { class: 'hero compact' }, el('div', { class: 'wrap' },
         el('div', { class: 'barrow' }, back,
           el('div', { class: 'bt' }, el('h1', null, title), el('div', { class: 'stats', id: 'stats' })),
-          el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Infos, hors connexion et progression', html: icon('info'), onclick: openSheet })),
+          el('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Mon compte et réglages', html: icon('user'), onclick: openSheet })),
         el('div', { class: 'pbar', id: 'pbar', role: 'progressbar', 'aria-label': 'Exercices faits', 'aria-valuemin': '0', style: 'margin:6px 0 0' }, el('i')))),
       el('div', { class: 'wrap' }, el('div', { class: 'filters', id: 'filters' }), el('div', { id: 'content' })));
     main.replaceChildren(screen);
@@ -454,14 +489,19 @@
   }
 
   /* ---------- Fait et favori ---------- */
+  function refreshScreen() {
+    if (cur.type === 'home') renderHome(); else if (cur.type === 'list') renderList();
+    if (viewer.open) paintViewerState();
+  }
+  function notifySync(id) { if (window.BFEM_ACCOUNT) window.BFEM_ACCOUNT.onProgress(id); }
   function toggleDone(id) {
     if (S.done[id]) delete S.done[id]; else S.done[id] = 1;
-    save(); stateChanged(id);
+    save(); notifySync(id); stateChanged(id);
     if (S.done[id]) toast('Exercice marqué comme fait');
   }
   function toggleFav(id) {
     if (S.fav[id]) delete S.fav[id]; else S.fav[id] = 1;
-    save(); stateChanged(id);
+    save(); notifySync(id); stateChanged(id);
     toast(S.fav[id] ? 'Ajouté aux favoris' : 'Retiré des favoris');
   }
   function stateChanged(id) {
@@ -472,7 +512,7 @@
       var b = n.querySelector('.chk');
       if (b) b.setAttribute('aria-pressed', String(!!S.done[id]));
     });
-    if (cur.type === 'home') renderHome(); else renderList();
+    refreshScreen();
     window.scrollTo(0, y);
     if (viewer.open && viewer.id === id) paintViewerState();
   }
@@ -716,7 +756,6 @@
      Le service (dossier server/) détient la clé OpenAI et crée la variante.
      Les variantes créées sont gardées 7 jours dans le stockage local de l'appareil
      (localStorage : plus de place qu'un cookie et rien n'est envoyé à chaque requête). */
-  var API = String((window.BFEM_CONFIG || {}).apiUrl || '').replace(/\/+$/, '');
   var VLEVELS = [
     { id: 'easier', label: 'Plus facile', short: 'facile' },
     { id: 'similar', label: 'Similaire', short: 'similaire' },
@@ -742,7 +781,8 @@
   function vCount() { return Object.keys(vRead()).length; }
   vWrite(vRead());     // supprime tout de suite les variantes de plus de 7 jours
 
-  function variantEnabled(e) { return !!API && e.sub === 'pc'; }
+  var variantsAllowed = function () { return Boolean(window.BFEM_ACCOUNT && window.BFEM_ACCOUNT.canVariants()); };
+  function variantEnabled(e) { return e.sub === 'pc' && variantsAllowed(); }
   function vLevel(id) { return VLEVELS.filter(function (l) { return l.id === id; })[0]; }
 
   function buildVariantSection(e) {
@@ -801,7 +841,7 @@
     showLoading(level);
     var ctl = new AbortController();
     var timer = setTimeout(function () { ctl.abort(); }, 100000);
-    fetch(API + '/api/variant', {
+    fetch('/api/variant', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: id, level: level }), signal: ctl.signal
     }).then(function (r) {
@@ -856,7 +896,7 @@
     btn.disabled = true;
     btn.lastChild.textContent = 'Préparation du PDF…';
     var slug = norm(e.label).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    fetch(API + '/api/pdf', {
+    fetch('/api/pdf', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: v.title, points: v.points, level: level, source: { year: e.year, label: e.label, session: e.session }, statement: v.statement, solution: v.solution })
     }).then(function (r) {
@@ -891,8 +931,6 @@
   /* ---------- Feuille d'informations : hors connexion, installation, progression ---------- */
   var sheet = $('sheet');
   var IMG_CACHE = 'bfem-img-v1';
-  var imageUrls = [];
-  BYID.forEach(function (e) { e.images.forEach(function (im) { imageUrls.push(new URL(im.src, document.baseURI).href); }); });
   var canCache = 'caches' in window;
   var dl = { running: false, cancel: false };
   var installEvent = null;
@@ -931,14 +969,15 @@
 
   function refreshSheet() {
     paintTheme();
+    if (window.BFEM_ACCOUNT) window.BFEM_ACCOUNT.renderSheet($('acct'));
     $('off-size').textContent = mo(META.bytes);
     $('sec-offline').hidden = !canCache;
     var done = doneIn(Array.from(BYID.values()));
     var favs = Object.keys(S.fav).length;
     $('prog-text').textContent = done + ' exercice' + (done > 1 ? 's' : '') + ' fait' + (done > 1 ? 's' : '') + ' sur ' + TOTAL + ' · ' + favs + ' favori' + (favs > 1 ? 's' : '');
-    var nv = API ? vCount() : 0;
+    var nv = variantsAllowed() ? vCount() : 0;
     if (nv) $('prog-text').textContent += ' · ' + nv + ' variante' + (nv > 1 ? 's' : '') + ' enregistrée' + (nv > 1 ? 's' : '') + ' (7 jours)';
-    $('prog-text').textContent += '. Ces informations restent sur ce téléphone.';
+    $('prog-text').textContent += window.BFEM_ACCOUNT && window.BFEM_ACCOUNT.isSynced() ? '. Elles sont enregistrées dans votre compte.' : '. Ces informations restent sur ce téléphone.';
     $('var-clear').hidden = !nv;
     var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
@@ -979,6 +1018,7 @@
     if (dl.running) { dl.cancel = true; return; }
     if (!navigator.onLine) { toast('Pas de connexion pour le moment.'); return; }
     dl.running = true; dl.cancel = false;
+    fetch('data/data.js').catch(function () { /* garde aussi les données pour le mode hors connexion */ });
     caches.open(IMG_CACHE).then(function (cache) {
       return cache.keys().then(function (keys) {
         var have = new Set(keys.map(function (k) { return k.url; }));
@@ -1021,10 +1061,12 @@
   });
 
   $('reset-btn').addEventListener('click', function () {
-    if (!confirm('Effacer les exercices faits et les favoris de ce téléphone ?')) return;
+    var withAccount = window.BFEM_ACCOUNT && window.BFEM_ACCOUNT.isSynced();
+    if (!confirm(withAccount ? 'Effacer les exercices faits et les favoris, sur ce téléphone et dans votre compte ?' : 'Effacer les exercices faits et les favoris de ce téléphone ?')) return;
     S.done = {}; S.fav = {}; save();
+    if (window.BFEM_ACCOUNT) window.BFEM_ACCOUNT.onReset();
     refreshSheet();
-    if (cur.type === 'home') renderHome(); else renderList();
+    refreshScreen();
     document.querySelectorAll('.card').forEach(function (n) {
       n.classList.remove('is-done', 'is-fav');
       var b = n.querySelector('.chk'); if (b) b.setAttribute('aria-pressed', 'false');
@@ -1032,9 +1074,73 @@
     toast('Progression effacée');
   });
 
-  /* ---------- Démarrage ---------- */
-  window.addEventListener('hashchange', route);
-  route();
+  /* ---------- Démarrage ----------
+     1. account.js dit si le site a un service de comptes et si la personne est connectée et validée.
+     2. Seulement alors, les données des exercices sont chargées (elles sont refusées aux autres). */
+  var started = false;
+
+  function loadData() {
+    return new Promise(function (resolve, reject) {
+      if (window.BFEM_DATA) return resolve(window.BFEM_DATA);
+      var tag = document.createElement('script');
+      tag.src = 'data/data.js';
+      tag.onload = function () { if (window.BFEM_DATA) resolve(window.BFEM_DATA); else reject(new Error('données vides')); };
+      tag.onerror = function () { reject(new Error('données indisponibles')); };
+      document.head.append(tag);
+    });
+  }
+
+  function startApp() {
+    if (started) return Promise.resolve();
+    return loadData().then(function (data) {
+      prepareData(data);
+      started = true;
+      document.body.classList.remove('gate');
+      route();
+      if (window.BFEM_ACCOUNT) window.BFEM_ACCOUNT.onStarted();
+    });
+  }
+
+  function failScreen(message) {
+    document.body.classList.add('gate');
+    main.replaceChildren(el('div', { class: 'wrap' }, el('div', { class: 'empty', style: 'margin-top:60px' },
+      el('b', null, 'Impossible de charger les exercices'), el('span', null, message),
+      el('div', null, el('button', { class: 'btn', type: 'button', onclick: function () { location.reload(); } }, 'Réessayer')))));
+  }
+
+  function boot() {
+    var account = window.BFEM_ACCOUNT;
+    (account ? account.init() : Promise.resolve('local')).then(function (state) {
+      if (state === 'local' || state === 'ready') {
+        return startApp().catch(function () { failScreen(navigator.onLine ? 'Le service ne répond pas pour le moment.' : 'Vous êtes hors connexion et les exercices ne sont pas encore enregistrés sur ce téléphone.'); });
+      }
+      // 'auth', 'pending' et 'change' : account.js dessine l'écran et rappelle startApp() après la validation
+    });
+  }
+
+  window.BFEM_UI = {
+    el: el, icon: icon, $: $, toast: toast, norm: norm, pl: pl,
+    S: S, save: save, go: go, main: main,
+    data: function () { return DATA; },
+    started: function () { return started; },
+    startApp: startApp, failScreen: failScreen, refresh: refreshScreen,
+    openSheet: openSheet,
+    // ferme la feuille de réglages et attend que l'historique soit revenu en arrière avant de continuer
+    closeSheet: function () {
+      return new Promise(function (resolve) {
+        if (!sheet.open) return resolve();
+        var done = function () { window.removeEventListener('popstate', done); resolve(); };
+        window.addEventListener('popstate', done);
+        sheet.close();
+        setTimeout(done, 400);
+      });
+    },
+    route: route, code: function (id) { return code(id); }, SUBS: SUBS
+  };
+
+  window.addEventListener('hashchange', function () { if (started) route(); });
+  document.addEventListener('DOMContentLoaded', boot);
+  if (document.readyState !== 'loading') boot();
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', function () {

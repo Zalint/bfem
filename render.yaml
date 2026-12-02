@@ -1,9 +1,12 @@
-# Service des variantes d'exercices de physique-chimie (dossier server/).
-# Le site statique (annales) est un service Render séparé : il n'est pas décrit ici.
-# La clé OpenAI se saisit dans le tableau de bord Render (Environment), jamais dans ce fichier.
+# Service web des annales BFEM : site, comptes (Postgres) et variantes d'exercices (OpenAI).
+# Les secrets (ADMIN_PASSWORD, OPENAI_API_KEY) se saisissent dans le tableau de bord Render
+# (Environment), jamais dans ce fichier.
+#
+# Le site statique actuel (bfem) peut rester en ligne en attendant : il continue de fonctionner
+# sans comptes. Ce service-ci le remplace une fois la base créée et l'admin configuré.
 services:
   - type: web
-    name: bfem-api
+    name: bfem-app
     runtime: node
     plan: free
     buildCommand: npm ci --omit=dev
@@ -11,9 +14,24 @@ services:
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bfem-db
+          property: connectionString
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false
       - key: OPENAI_API_KEY
         sync: false
       - key: OPENAI_MODEL
         value: gpt-5.5
-      - key: ALLOWED_ORIGINS
-        value: https://bfem.onrender.com
+
+databases:
+  # Une base payante : l'offre gratuite de Render expire au bout de 30 jours et effacerait les comptes.
+  - name: bfem-db
+    plan: basic-256mb
+    databaseName: bfem
+    user: bfem

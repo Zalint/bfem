@@ -1,10 +1,10 @@
 /* Service worker : l'application fonctionne sans connexion.
    - Code et données : réseau d'abord (toujours à jour), copie locale en secours.
    - Images des énoncés : copie locale d'abord, gardée dans un cache séparé. */
-const SHELL = 'bfem-shell-v2';
+const SHELL = 'bfem-shell-v3';
 const IMAGES = 'bfem-img-v1';
 const SHELL_FILES = [
-  './', 'index.html', 'css/style.css', 'js/config.js', 'js/app.js', 'data/data.js',
+  './', 'index.html', 'css/style.css', 'js/app.js', 'js/account.js',
   'manifest.webmanifest', 'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png'
 ];
 
@@ -25,6 +25,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/api/')) return;          // comptes et variantes : toujours le réseau, jamais de copie locale
   if (url.pathname.includes('/img/')) event.respondWith(imageFirst(req));
   else event.respondWith(networkFirst(req));
 });
