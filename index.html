@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Annales BFEM · Sénégal</title>
+<meta name="description" content="Les annales du BFEM (Sénégal) classées par chapitre et par année : mathématiques, physique-chimie et SVT. Utilisable sans connexion.">
+<meta name="theme-color" content="#164e63">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BFEM">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-sub="math">
+
+<a class="skip" href="#main">Aller au contenu</a>
+
+<main id="main" tabindex="-1"></main>
+
+<nav class="tabbar" id="tabbar" aria-label="Matières"></nav>
+
+<!-- Visionneuse d'exercice -->
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-labelledby="v-title" hidden>
+  <header class="vbar">
+    <button class="icon-btn" id="v-close" type="button" aria-label="Fermer l'exercice"></button>
+    <div class="vtitle">
+      <strong id="v-title"></strong>
+      <span id="v-sub"></span>
+    </div>
+    <button class="icon-btn" id="v-share" type="button" aria-label="Partager cet exercice"></button>
+  </header>
+  <div class="vscroll" id="v-scroll">
+    <div class="vtip" id="v-tip">
+      <span id="v-tip-ic"></span>
+      <span class="vtip-t">Le texte est petit ? Tournez le téléphone en mode paysage, ou pincez l'écran pour agrandir.</span>
+      <button type="button" id="v-tip-x" aria-label="Masquer cette astuce"></button>
+    </div>
+    <div class="vpages" id="v-pages"></div>
+    <div class="vmeta" id="v-meta"></div>
+  </div>
+  <div class="zoom" role="group" aria-label="Zoom">
+    <button type="button" id="z-out" aria-label="Réduire"></button>
+    <button type="button" id="z-val" class="zval" aria-label="Revenir à la taille d'origine">100 %</button>
+    <button type="button" id="z-in" aria-label="Agrandir"></button>
+  </div>
+  <footer class="vfoot">
+    <button type="button" id="v-prev"></button>
+    <button type="button" id="v-done" aria-pressed="false"></button>
+    <button type="button" id="v-fav" aria-pressed="false"></button>
+    <button type="button" id="v-next"></button>
+  </footer>
+</div>
+
+<!-- Informations, hors connexion, progression -->
+<dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
+  <div class="sheet-in">
+    <div class="sheet-head">
+      <h2 id="sheet-title">Infos et réglages</h2>
+      <button class="icon-btn" id="sheet-close" type="button" aria-label="Fermer"></button>
+    </div>
+
+    <section id="sec-offline">
+      <h3>Réviser sans internet</h3>
+      <p>Téléchargez tous les énoncés une seule fois (environ <span id="off-size">18 Mo</span>). Ensuite, l'application fonctionne sans connexion et sans forfait.</p>
+      <div class="pbar big" role="progressbar" aria-label="Téléchargement" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="off-bar"></i></div>
+      <p class="muted" id="off-status" aria-live="polite"></p>
+      <button class="btn primary" id="off-btn" type="button"></button>
+    </section>
+
+    <section id="sec-install" hidden>
+      <h3>Installer l'application</h3>
+      <p id="install-text">Ajoutez Annales BFEM à votre écran d'accueil pour l'ouvrir comme une application.</p>
+      <button class="btn" id="install-btn" type="button" hidden>Installer</button>
+    </section>
+
+    <section>
+      <h3>Ma progression</h3>
+      <p id="prog-text"></p>
+      <button class="btn danger" id="reset-btn" type="button">Effacer ma progression</button>
+    </section>
+
+    <section class="about">
+      <h3>À propos</h3>
+      <p>Source : Le Funambule, Synthèse 2023, recueil des épreuves du BFEM. Le classement par chapitre suit les ressources du programme de 3e (référence 2025). Les compléments et synthèses ne sont pas des chapitres officiels.</p>
+      <p>Les deux sujets de physique-chimie datés 2020 sont conservés comme sujets A et B. L'extrait de mathématiques 2020 remplacé et les deux intitulés « Exercice 2 » de 2021 sont conservés. Aucun sujet 2023 à 2025 ni aucun corrigé n'est inclus.</p>
+      <p>Un exercice qui touche plusieurs chapitres apparaît dans chacun d'eux.</p>
+      <p class="links">Références :
+        <a href="https://www.apams.gouv.sn/sites/default/files/math_1er_cycle_3_me.pdf" target="_blank" rel="noopener">Mathématiques (APAMS)</a>,
+        <a href="https://apprendre.education.sn/accueil/13" target="_blank" rel="noopener">PROMET (Ministère)</a>,
+        <a href="https://irempt.ucad.sn/index.php/fr/manuel-de-physique-chimie-3eme?gvas=red" target="_blank" rel="noopener">Physique-chimie (IREMPT)</a>.
+      </p>
+    </section>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<noscript><p class="noscript">Cette application a besoin de JavaScript pour fonctionner.</p></noscript>
+
+<script src="data/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
