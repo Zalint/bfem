@@ -27,14 +27,12 @@ app.use((req, res, next) => {
 });
 
 /* ---------- API ---------- */
-const accountsOn = () => db.ready();
-const needLogin = () => accountsOn() && process.env.VARIANTS_PUBLIC !== '1';
-const variantsApi = variants.createRouter({ needLogin, sameOrigin: (req, res, next) => accounts.sameOrigin(req, res, next) });
+const variantsApi = variants.createRouter();
 
 app.use(accounts.loadUser);        // pose req.user pour l'API comme pour les exercices
 app.get('/api/health', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, db: db.ready() ? db.kind() : 'aucune', private: accounts.isPrivate(), variants: variantsApi.info().enabled, model: variantsApi.model, exercices: ALL_IDS.size, physique: PC.byId.size });
+  res.json({ ok: true, db: db.ready() ? db.kind() : 'aucune', private: accounts.isPrivate(), variants: variantsApi.enabled(), model: variantsApi.model, exercices: ALL_IDS.size, physique: PC.byId.size });
 });
 app.use('/api/admin', admin.createRouter());
 app.use('/api/classes', classes.createRouter());

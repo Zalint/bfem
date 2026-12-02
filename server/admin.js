@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const express = require('express');
 const db = require('./db');
 const A = require('./accounts');
+const { DEFAULT_PER_DAY } = require('./variants');
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
 const tempPassword = () => Array.from({ length: 10 }, () => ALPHABET[crypto.randomInt(ALPHABET.length)]).join('');
@@ -17,13 +18,17 @@ function createRouter() {
 
   router.get('/users', async (req, res) => {
     const { rows } = await db.query(
-      `SELECT id, username, role, status, created_at, last_login_at FROM users
-        ORDER BY (status = 'pending') DESC, created_at DESC LIMIT 500`);
+      `SELECT u.id, u.username, u.role, u.status, u.created_at, u.last_login_at, u.variant_limit,
+              (SELECT count(*)::int FROM variants v WHERE v.user_id = u.id AND v.created_at >= (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')) AS variants_today,
+              (SELECT count(*)::int FROM variants v WHERE v.user_id = u.id AND v.deleted_at IS NULL) AS variants_total
+         FROM users u ORDER BY (u.status = 'pending') DESC, u.created_at DESC LIMIT 500`);
     res.set('Cache-Control', 'no-store');
     res.json({
+      defaultLimit: DEFAULT_PER_DAY,
       users: rows.map((u) => ({
         id: u.id, username: u.username, role: u.role, status: u.status, self: u.id === req.user.id,
-        createdAt: u.created_at, lastLoginAt: u.last_login_at
+        createdAt: u.created_at, lastLoginAt: u.last_login_at,
+        variantLimit: u.variant_limit, variantsToday: Number(u.variants_today), variantsTotal: Number(u.variants_total)
       }))
     });
   });
@@ -58,6 +63,18 @@ function createRouter() {
     await db.query('UPDATE users SET role = $2 WHERE id = $1', [req.target.id, role]);
     A.forgetUser(req.target.id);
     res.json({ ok: true });
+  });
+
+  /** Limite de variantes par jour pour un compte : un entier de 0 à 500, ou null pour revenir à la limite par défaut. */
+  router.post('/users/:id/variant-limit', A.sameOrigin, json, target(true), async (req, res) => {
+    const raw = req.body && req.body.limit;
+    const limit = raw === null ? null : Number(raw);
+    if (limit !== null && !(Number.isInteger(limit) && limit >= 0 && limit <= 500)) {
+      return res.status(400).json({ error: 'La limite doit être un nombre entier de 0 à 500.' });
+    }
+    await db.query('UPDATE users SET variant_limit = $2 WHERE id = $1', [req.target.id, limit]);
+    A.forgetUser(req.target.id);
+    res.json({ ok: true, limit });
   });
 
   router.post('/users/:id/reset-password', A.sameOrigin, target(false), async (req, res) => {

@@ -108,10 +108,10 @@ async function loadUser(req, res, next) {
     if (hit && hit.until > Date.now()) { req.user = hit.user; return next(); }
     try {
       const { rows } = await db.query(
-        `SELECT u.id, u.username, u.role, u.status, u.must_change, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
+        `SELECT u.id, u.username, u.role, u.status, u.must_change, u.variant_limit, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = $1 AND s.expires_at > now()`, [key]);
       if (rows[0]) {
-        req.user = { id: rows[0].id, username: rows[0].username, role: rows[0].role, status: rows[0].status, mustChange: rows[0].must_change };
+        req.user = { id: rows[0].id, username: rows[0].username, role: rows[0].role, status: rows[0].status, mustChange: rows[0].must_change, variantLimit: rows[0].variant_limit };
         cache.set(key, { user: req.user, until: Date.now() + CACHE_MS });
         const left = new Date(rows[0].expires_at).getTime() - Date.now();
         if (left < (SESSION_DAYS / 2) * 86400000) {      // session glissante : prolongée à mi-vie
@@ -181,7 +181,7 @@ function createRouter({ variantsInfo }) {
 
   router.get('/me', async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    const out = { accounts: db.ready(), private: isPrivate(), user: req.user ? publicUser(req.user) : null, variants: variantsInfo(req.user) };
+    const out = { accounts: db.ready(), private: isPrivate(), user: req.user ? publicUser(req.user) : null, variants: await variantsInfo(req.user) };
     if (req.user && req.user.role === 'admin' && req.user.status === 'approved') {
       try { out.pendingCount = Number((await db.query('SELECT count(*)::int AS n FROM users WHERE status = \'pending\'')).rows[0].n); } catch (_) { /* ignoré */ }
     }

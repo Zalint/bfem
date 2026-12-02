@@ -12,8 +12,8 @@ Le projet a deux modes.
 | Profil | Ce qu'il peut faire |
 |---|---|
 | Élève | voir les exercices, enregistrer sa progression dans son compte, rejoindre une classe avec un code |
-| Professeur | tout ce que fait un élève, plus : créer des classes, suivre les exercices faits par ses élèves, créer des variantes d'exercices de physique-chimie (et les télécharger en PDF) |
-| Administrateur | valider ou refuser les nouveaux comptes, changer un profil, créer un mot de passe temporaire, supprimer un compte |
+| Professeur | tout ce que fait un élève, plus : créer des classes, suivre les exercices faits par ses élèves, créer des variantes d'exercices de physique-chimie (10 par jour par défaut), les retrouver dans son historique et les télécharger en PDF |
+| Administrateur | valider ou refuser les nouveaux comptes, changer un profil, créer un mot de passe temporaire, supprimer un compte, régler la limite de variantes par jour de chaque professeur. Il crée des variantes sans limite |
 
 Tout le monde peut créer un compte depuis le site en choisissant « Élève » ou « Professeur » et un mot de passe. Le compte reste « en attente » : il ne voit aucun exercice tant que l'administrateur ne l'a pas validé. Le profil administrateur ne se demande pas depuis le site.
 
@@ -29,7 +29,7 @@ Un élève qui rejoint une classe permet à son professeur de voir les exercices
 - Partager le lien d'un exercice, par exemple sur WhatsApp.
 - Choisir l'apparence : clair par défaut, sombre ou automatique.
 - Télécharger tous les énoncés (environ 18 Mo) pour réviser sans internet, puis installer l'application sur l'écran d'accueil.
-- Professeurs : créer une variante d'un exercice de physique-chimie (plus facile, similaire ou plus difficile), lire son corrigé, la télécharger en PDF. Les variantes sont conservées 7 jours sur l'appareil.
+- Professeurs : créer une variante d'un exercice de physique-chimie (plus facile, similaire ou plus difficile) avec son corrigé. Chaque variante est enregistrée automatiquement dans le compte : l'historique (« Mon compte », « Mes variantes ») garde tout, sur tous les appareils, avec le téléchargement en PDF.
 
 ## Variables d'environnement
 
@@ -42,8 +42,9 @@ Un élève qui rejoint une classe permet à son professeur de voir les exercices
 | `OPENAI_MODEL` | modèle utilisé | `gpt-5.5` |
 | `OPENAI_REASONING` | effort de réflexion des modèles gpt-5 | `low` |
 | `SITE_PRIVATE` | `0` pour laisser les exercices visibles sans compte | site privé |
-| `VARIANTS_PUBLIC` | `1` pour autoriser les variantes sans compte de professeur | réservé aux profs |
-| `RATE_PER_15MIN`, `RATE_PER_DAY`, `USER_PER_DAY`, `GLOBAL_PER_DAY` | limites de variantes par adresse, par utilisateur et par jour au total | 12, 60, 30, 400 |
+| `VARIANTS_PER_DAY` | variantes par jour et par professeur (l'administrateur peut régler une autre valeur pour chaque compte) | 10 |
+| `GLOBAL_PER_DAY` | variantes par jour pour tout le service, pour borner la facture | 400 |
+| `RATE_PER_15MIN`, `RATE_PER_DAY` | limites par adresse IP (larges, car une école partage souvent une connexion) | 30, 300 |
 | `ALLOWED_ORIGINS` | autres origines autorisées pour les requêtes d'écriture, séparées par des virgules | aucune |
 
 Les clés et mots de passe ne s'écrivent jamais dans le dépôt : seulement dans les variables d'environnement du serveur.
@@ -60,6 +61,12 @@ Ouvrir http://localhost:8787. Sans `DATABASE_URL`, le serveur utilise PGlite (un
 ```
 $env:ADMIN_PASSWORD = "mot de passe de test"; $env:OPENAI_API_KEY = "votre clé"; npm start
 ```
+
+## Limite de variantes et historique
+
+Chaque professeur peut créer 10 variantes par jour (jour calculé en UTC, soit l'heure du Sénégal). Au-delà, l'application affiche « Contactez l'administrateur si vous avez besoin de plus ». L'administrateur règle la limite compte par compte dans Administration (de 5 à 100 par jour, ou « Variantes désactivées ») et voit pour chaque professeur le nombre de variantes du jour et de l'historique.
+
+Les variantes sont enregistrées dans Postgres (table `variants`) dès leur création. Supprimer une variante la retire de l'historique et efface son texte, mais elle compte toujours dans la limite du jour : la suppression ne permet pas de la contourner.
 
 ## Mise en ligne sur Render
 
@@ -99,7 +106,7 @@ Pour ajouter des années ou corriger un classement, régénérer les données à
 python -X utf8 tools/extract_from_html.py chemin/vers/BFEM_Annales_Interactives.html .
 ```
 
-Après une mise à jour de `sw.js`, de `index.html` ou des fichiers listés dans `SHELL_FILES`, changer `SHELL = 'bfem-shell-v3'` en `v4` pour que les téléphones rechargent la nouvelle version.
+Après une mise à jour de `sw.js`, de `index.html` ou des fichiers listés dans `SHELL_FILES`, changer `SHELL = 'bfem-shell-v4'` en `v5` pour que les téléphones rechargent la nouvelle version.
 
 ## Source
 

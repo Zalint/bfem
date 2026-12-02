@@ -1,29 +1,39 @@
 'use strict';
-/* Variantes d'exercices de physique-chimie (OpenAI) et génération de PDF.
+/* Variantes d'exercices de physique-chimie (OpenAI) : création, enregistrement automatique,
+   historique par utilisateur, limite quotidienne et PDF.
 
-   La clé OpenAI n'existe que dans la variable d'environnement OPENAI_API_KEY, sur le serveur.
-   Le site n'envoie que l'identifiant de l'exercice et le niveau : l'énoncé (image et texte)
-   est lu ici, dans les fichiers du dépôt. */
+   - Réservé aux professeurs et à l'administrateur (comptes validés).
+   - Chaque variante créée est enregistrée dans Postgres : l'historique est consultable et téléchargeable en PDF.
+     Une variante supprimée disparaît de l'historique mais compte toujours dans la limite du jour.
+   - Limite par défaut : VARIANTS_PER_DAY (10) par jour et par utilisateur ; l'administrateur peut la modifier
+     pour chaque compte. L'administrateur lui-même n'a pas de limite.
+   - La clé OpenAI n'existe que dans la variable d'environnement OPENAI_API_KEY, sur le serveur. */
 
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const PDFDocument = require('pdfkit');
+const db = require('./db');
+const A = require('./accounts');
 const { ROOT, PC } = require('./data');
 const { createLimiter, waitText } = require('./limits');
 
 const MODEL = process.env.OPENAI_MODEL || 'gpt-5.5';
+const OPENAI_URL = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
 const num = (name, def) => (Number(process.env[name]) > 0 ? Number(process.env[name]) : def);
+const DEFAULT_PER_DAY = num('VARIANTS_PER_DAY', 10);
 const MAX_PARALLEL = num('MAX_PARALLEL', 6);
 const GLOBAL_PER_DAY = num('GLOBAL_PER_DAY', 400);
 const FONT_DIR = path.join(path.dirname(require.resolve('dejavu-fonts-ttf/package.json')), 'ttf');
 
-// Limites : par adresse IP, par utilisateur connecté, et un plafond total par jour pour borner la facture.
-const byIp = createLimiter([{ windowMs: 15 * 60000, max: num('RATE_PER_15MIN', 12) }, { windowMs: 86400000, max: num('RATE_PER_DAY', 60) }]);
-const byUser = createLimiter([{ windowMs: 86400000, max: num('USER_PER_DAY', 30) }]);
-const pdfByIp = createLimiter([{ windowMs: 15 * 60000, max: 40 }]);
+// Limite par adresse IP : large, car une école partage souvent une seule connexion. La vraie limite est celle de chaque compte.
+const byIp = createLimiter([{ windowMs: 15 * 60000, max: num('RATE_PER_15MIN', 30) }, { windowMs: 86400000, max: num('RATE_PER_DAY', 300) }]);
+const pdfByUser = createLimiter([{ windowMs: 15 * 60000, max: 40 }]);
 const day = { key: '', n: 0 };
+const pendingByUser = new Map();     // créations en cours, pour ne pas dépasser la limite avec des demandes simultanées
 let inFlight = 0;
+
+const TODAY_UTC = "(date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')";
 
 /* ---------- Niveaux et consignes ---------- */
 const LEVELS = {
@@ -110,7 +120,7 @@ async function createVariant(ex, level) {
     payload.reasoning_effort = process.env.OPENAI_REASONING || 'low';
     payload.max_completion_tokens = 9000;
   }
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+  const res = await fetch(OPENAI_URL + '/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.OPENAI_API_KEY },
     body: JSON.stringify(payload),
@@ -188,28 +198,45 @@ function buildPdf(d) {
   });
 }
 
+/* ---------- Quota ---------- */
+/** Limite quotidienne d'un utilisateur : null = aucune limite (administrateur). */
+const limitFor = (user) => (user.role === 'admin' ? null : Number.isInteger(user.variantLimit) ? user.variantLimit : DEFAULT_PER_DAY);
+
+async function usedToday(userId) {
+  const { rows } = await db.query(`SELECT count(*)::int AS n FROM variants WHERE user_id = $1 AND created_at >= ${TODAY_UTC}`, [userId]);
+  return Number(rows[0].n);
+}
+
+const rowOut = (r, withText) => {
+  const o = { id: r.id, exerciseId: r.exercise_id, level: r.level, title: r.title, points: r.points, createdAt: r.created_at };
+  if (withText) { o.statement = r.statement; o.solution = r.solution; }
+  return o;
+};
 const clip = (s, n) => String(s == null ? '' : s).slice(0, n);
 
 /* ---------- Routes ---------- */
-/** needLogin() : vrai quand il faut un compte pour créer une variante (comptes disponibles et VARIANTS_PUBLIC différent de 1). */
-function createRouter({ needLogin, sameOrigin }) {
+function createRouter() {
   const router = express.Router();
+  const hasKey = () => Boolean(process.env.OPENAI_API_KEY);
+  const isTeacher = (user) => Boolean(user && user.status === 'approved' && (user.role === 'teacher' || user.role === 'admin'));
 
-  // Avec des comptes, les variantes sont réservées aux profs et à l'admin (comptes validés).
-  const allowedFor = (user) => !needLogin() || Boolean(user && user.status === 'approved' && (user.role === 'teacher' || user.role === 'admin'));
-  const info = (user) => {
-    const enabled = Boolean(process.env.OPENAI_API_KEY);
-    return { enabled, allowed: enabled && allowedFor(user) };
+  /** Ce que /api/me annonce : service actif, droit de l'utilisateur, quota du jour. */
+  const info = async (user) => {
+    const out = { enabled: hasKey() && db.ready(), allowed: false, used: 0, limit: null, defaultLimit: DEFAULT_PER_DAY, total: 0 };
+    if (!out.enabled || !isTeacher(user)) return out;
+    out.allowed = true;
+    try {
+      out.used = await usedToday(user.id);
+      out.limit = limitFor(user);
+      out.total = Number((await db.query('SELECT count(*)::int AS n FROM variants WHERE user_id = $1 AND deleted_at IS NULL', [user.id])).rows[0].n);
+    } catch (_) { /* quota indisponible : le serveur refusera ou acceptera à la création */ }
+    return out;
   };
 
-  const access = (req, res, next) => {
-    if (!process.env.OPENAI_API_KEY) return res.status(503).json({ error: 'Le service de variantes n\'est pas encore configuré.' });
-    if (needLogin() && !req.user) return res.status(401).json({ error: 'Connectez-vous pour créer des variantes.', login: true });
-    if (!allowedFor(req.user)) return res.status(403).json({ error: 'Les variantes sont réservées aux professeurs.' });
-    next();
-  };
+  const readers = [A.needDb, A.needApproved, A.needRole('teacher', 'admin')];
+  const creators = [A.sameOrigin, ...readers, (req, res, next) => (hasKey() ? next() : res.status(503).json({ error: 'Le service de variantes n\'est pas encore configuré.' }))];
 
-  router.post('/variant', sameOrigin, express.json({ limit: '4kb' }), access, async (req, res) => {
+  router.post('/variant', creators, express.json({ limit: '4kb' }), async (req, res) => {
     const body = req.body || {};
     const ex = PC.byId.get(String(body.id || ''));
     if (!ex) return res.status(400).json({ error: 'Exercice inconnu. Seuls les exercices de physique-chimie sont acceptés.' });
@@ -221,24 +248,31 @@ function createRouter({ needLogin, sameOrigin }) {
     if (day.n >= GLOBAL_PER_DAY) return res.status(429).json({ error: 'Le service a atteint sa limite du jour. Réessayez demain.' });
     const ipState = byIp.peek(req.ip);
     if (!ipState.ok) return res.status(429).json({ error: 'Trop de demandes depuis cette connexion. ' + waitText(ipState.waitMin) });
-    if (req.user) {
-      const userState = byUser.peek(req.user.id);
-      if (!userState.ok) return res.status(429).json({ error: 'Vous avez atteint votre limite de variantes pour aujourd\'hui. Réessayez demain.' });
-      byUser.hit(req.user.id);
+
+    const limit = limitFor(req.user);
+    const used = await usedToday(req.user.id);
+    const pending = pendingByUser.get(req.user.id) || 0;
+    if (limit !== null && used + pending >= limit) {
+      return res.status(429).json({
+        error: limit === 0
+          ? 'La création de variantes est désactivée pour votre compte. Contactez l\'administrateur.'
+          : 'Vous avez atteint votre limite de ' + limit + ' variante' + (limit > 1 ? 's' : '') + ' par jour. Contactez l\'administrateur si vous avez besoin de plus.',
+        quota: { used, limit }, limitReached: true
+      });
     }
     byIp.hit(req.ip);
     day.n += 1;
-
+    pendingByUser.set(req.user.id, pending + 1);
     inFlight += 1;
     const t0 = Date.now();
     try {
       const { out, usage } = await createVariant(ex, body.level);
+      const { rows } = await db.query(
+        `INSERT INTO variants (user_id, exercise_id, level, title, points, statement, solution, model)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, exercise_id, level, title, points, statement, solution, created_at`,
+        [req.user.id, ex.id, body.level, clip(out.title, 200), clip(out.points, 40), clip(out.statement, 9000), clip(out.solution, 9000), MODEL]);
       console.log('variante ok', ex.id, body.level, (Date.now() - t0) + ' ms', 'jetons', usage.prompt_tokens + '+' + usage.completion_tokens);
-      res.json({
-        title: clip(out.title, 200), points: clip(out.points, 40),
-        statement: clip(out.statement, 9000), solution: clip(out.solution, 9000),
-        level: body.level, model: MODEL
-      });
+      res.status(201).json({ variant: rowOut(rows[0], true), quota: { used: used + 1, limit } });
     } catch (err) {
       console.error('variante échec', ex.id, body.level, err.message);
       if (err.status === 429) res.status(503).json({ error: 'Le quota du service de variantes est atteint. Réessayez plus tard.' });
@@ -246,27 +280,71 @@ function createRouter({ needLogin, sameOrigin }) {
       else res.status(502).json({ error: 'La variante n\'a pas pu être créée. Réessayez dans un instant.' });
     } finally {
       inFlight -= 1;
+      const left = (pendingByUser.get(req.user.id) || 1) - 1;
+      if (left > 0) pendingByUser.set(req.user.id, left); else pendingByUser.delete(req.user.id);
     }
   });
 
-  router.post('/pdf', sameOrigin, express.json({ limit: '40kb' }), access, async (req, res) => {
-    const b = req.body || {};
-    if (!LEVELS[b.level]) return res.status(400).json({ error: 'Niveau inconnu.' });
-    if (!clip(b.statement, 10).trim() || !clip(b.title, 5).trim()) return res.status(400).json({ error: 'Contenu manquant.' });
-    const state = pdfByIp.take(req.ip);
+  /** Historique : toutes les variantes de l'utilisateur (sans le texte), ou celles d'un exercice (avec le texte). */
+  router.get('/variants', readers, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (req.query.exercise !== undefined) {
+      const id = String(req.query.exercise);
+      if (!PC.byId.has(id)) return res.status(400).json({ error: 'Exercice inconnu.' });
+      const { rows } = await db.query(
+        `SELECT id, exercise_id, level, title, points, statement, solution, created_at FROM variants
+          WHERE user_id = $1 AND exercise_id = $2 AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 30`, [req.user.id, id]);
+      return res.json({ variants: rows.map((r) => rowOut(r, true)) });
+    }
+    const { rows } = await db.query(
+      `SELECT id, exercise_id, level, title, points, created_at FROM variants
+        WHERE user_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 300`, [req.user.id]);
+    res.json({ variants: rows.map((r) => rowOut(r, false)) });
+  });
+
+  const idParam = (req, res, next) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Variante inconnue.' });
+    req.variantId = id;
+    next();
+  };
+  const loadOwn = async (req, res, next) => {
+    const { rows } = await db.query(
+      'SELECT id, exercise_id, level, title, points, statement, solution, created_at FROM variants WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL', [req.variantId, req.user.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Variante introuvable.' });
+    req.variant = rows[0];
+    next();
+  };
+
+  router.get('/variants/:id', readers, idParam, loadOwn, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ variant: rowOut(req.variant, true) });
+  });
+
+  router.delete('/variants/:id', A.sameOrigin, readers, idParam, async (req, res) => {
+    // Suppression douce : le texte est effacé, mais la ligne reste pour que le quota du jour ne puisse pas être contourné.
+    const { rows } = await db.query(
+      `UPDATE variants SET deleted_at = now(), title = '', points = '', statement = '', solution = ''
+        WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL RETURNING id`, [req.variantId, req.user.id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Variante introuvable.' });
+    res.json({ ok: true });
+  });
+
+  router.get('/variants/:id/pdf', readers, idParam, loadOwn, async (req, res) => {
+    const state = pdfByUser.take(req.user.id);
     if (!state.ok) return res.status(429).json({ error: 'Trop de demandes de PDF. ' + waitText(state.waitMin) });
-    const s = b.source || {};
+    const v = req.variant;
+    const ex = PC.byId.get(v.exercise_id);
     const pdf = await buildPdf({
-      title: clip(b.title, 200), points: clip(b.points, 40), level: b.level,
-      source: s.year ? { year: clip(s.year, 4), label: clip(s.label, 60), session: clip(s.session, 30) } : null,
-      statement: clip(b.statement, 9000),
-      solution: b.withSolution === false ? '' : clip(b.solution, 9000)
+      title: v.title, points: v.points, level: v.level,
+      source: ex ? { year: ex.year, label: ex.label, session: ex.session } : null,
+      statement: v.statement, solution: v.solution
     });
-    res.set({ 'Content-Type': 'application/pdf', 'Content-Length': pdf.length, 'Content-Disposition': 'attachment; filename="variante.pdf"', 'Cache-Control': 'no-store' });
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Length': pdf.length, 'Content-Disposition': 'attachment; filename="variante-' + v.id + '.pdf"', 'Cache-Control': 'no-store' });
     res.send(pdf);
   });
 
-  return { router, info, model: MODEL };
+  return { router, info, enabled: () => hasKey() && db.ready(), model: MODEL, defaultLimit: DEFAULT_PER_DAY };
 }
 
-module.exports = { createRouter };
+module.exports = { createRouter, DEFAULT_PER_DAY };

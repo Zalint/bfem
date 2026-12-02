@@ -32,6 +32,23 @@ const SCHEMA = [
      code TEXT NOT NULL UNIQUE,
      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
    )`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS variant_limit INTEGER`,
+  `CREATE TABLE IF NOT EXISTS variants (
+     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     exercise_id TEXT NOT NULL,
+     level TEXT NOT NULL CHECK (level IN ('easier', 'similar', 'harder')),
+     title TEXT NOT NULL,
+     points TEXT NOT NULL DEFAULT '',
+     statement TEXT NOT NULL,
+     solution TEXT NOT NULL,
+     model TEXT,
+     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+     deleted_at TIMESTAMPTZ
+   )`,
+  `ALTER TABLE variants ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`,
+  `CREATE INDEX IF NOT EXISTS variants_user_idx ON variants(user_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS variants_user_exercise_idx ON variants(user_id, exercise_id)`,
   `CREATE TABLE IF NOT EXISTS class_members (
      class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
      student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

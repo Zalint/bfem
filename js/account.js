@@ -15,19 +15,30 @@
     private: true,           // le site entier est réservé aux comptes validés
     offline: false,          // session connue, mais le service n'est pas joignable
     user: null,              // { username, role, status, mustChange }
-    variants: { enabled: false, allowed: false },
+    variants: { enabled: false, allowed: false, used: 0, limit: null, defaultLimit: 10, total: 0 },
     pending: 0               // comptes à valider (admin)
   };
 
   /* ---------- Appels au service ---------- */
-  function api(method, path, body) {
+  function api(method, path, body, timeoutMs) {
     var opts = { method: method, credentials: 'same-origin', headers: {} };
     if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    var timer = null;
+    if (timeoutMs) {
+      var ctl = new AbortController();
+      opts.signal = ctl.signal;
+      timer = setTimeout(function () { ctl.abort(); }, timeoutMs);
+    }
     return fetch(path, opts).then(function (r) {
+      clearTimeout(timer);
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (!r.ok) { var err = new Error(j.error || 'Le service ne répond pas pour le moment.'); err.status = r.status; err.data = j; throw err; }
         return j;
       });
+    }, function (err) {
+      clearTimeout(timer);
+      if (err && err.name === 'AbortError') { var slow = new Error('La création a pris trop de temps. Réessayez.'); slow.status = 504; throw slow; }
+      throw err;
     });
   }
   var offlineError = function (err) { return err instanceof TypeError; };
@@ -39,7 +50,7 @@
     A.private = me.private !== false;
     A.offline = false;
     A.user = me.user || null;
-    A.variants = me.variants || { enabled: false, allowed: false };
+    A.variants = Object.assign({ enabled: false, allowed: false, used: 0, limit: null, defaultLimit: 10, total: 0 }, me.variants || {});
     A.pending = me.pendingCount || 0;
     S.acct = A.user && A.user.status === 'approved' ? A.user : null;     // dernière session connue, pour le mode hors connexion
     save();
@@ -57,7 +68,7 @@
       if (res.me && typeof res.me.accounts === 'boolean') { applyMe(res.me); return decide(); }
       if (res.offline && S.acct) {          // hors connexion : on garde la dernière session connue
         A.backend = true; A.accounts = true; A.private = true; A.offline = true; A.user = S.acct;
-        A.variants = { enabled: false, allowed: false };
+        A.variants = Object.assign({}, A.variants, { enabled: false, allowed: false });
         return decide();
       }
       A.backend = false;
@@ -323,7 +334,17 @@
   var initial = function (name) { return String(name || '?').charAt(0).toUpperCase(); };
   var plural = function (n, one, many) { return n + ' ' + (n > 1 ? many : one); };
 
+  /** Dessine la section, puis la remet à jour une fois avec les chiffres du serveur (quota du jour, comptes à valider). */
+  var lastMeAt = 0;
   function renderSheet(box) {
+    paintSheet(box);
+    if (A.user && !A.offline && Date.now() - lastMeAt > 5000) {
+      lastMeAt = Date.now();
+      refreshMe().then(function () { if (box.isConnected) paintSheet(box); }, function () { /* hors connexion : on garde ce qui est affiché */ });
+    }
+  }
+
+  function paintSheet(box) {
     var section = box.parentNode;
     section.hidden = !(A.backend && A.accounts);
     box.replaceChildren();
@@ -353,12 +374,17 @@
     var go = function (hash) { return function (ev) { ev.preventDefault(); U.closeSheet().then(function () { U.go(hash); }); }; };
     if (u.role === 'teacher' || u.role === 'admin') {
       links.append(el('a', { class: 'btn', href: '#/classes', onclick: go('#/classes') }, el('span', { html: icon('users') }), 'Mes classes'));
+      if (A.variants.allowed) {
+        links.append(el('a', { class: 'btn', href: '#/variants', onclick: go('#/variants') }, el('span', { html: icon('sparkle') }), 'Mes variantes',
+          A.variants.total ? el('span', { class: 'count neutral' }, String(A.variants.total)) : null));
+      }
     }
     if (u.role === 'admin') {
       links.append(el('a', { class: 'btn', href: '#/admin', onclick: go('#/admin') }, el('span', { html: icon('shield') }), 'Administration',
         A.pending ? el('span', { class: 'count' }, String(A.pending)) : null));
     }
     if (links.children.length) box.append(links);
+    if (A.variants.allowed) box.append(el('p', { class: 'muted vquota', style: 'margin-top:10px' }, quotaText()));
 
     if (u.role === 'student' && !A.offline) box.append(studentClasses());
 
@@ -453,9 +479,14 @@
     if (!u || u.status !== 'approved' || A.offline) return false;
     if (page === 'admin') return u.role === 'admin';
     if (page === 'classes') return u.role === 'teacher' || u.role === 'admin';
+    if (page === 'variants') return A.variants.allowed;
     return false;
   }
-  function pageTitle(r) { return r.page === 'admin' ? 'Administration' : r.args[0] ? 'Suivi de la classe' : 'Mes classes'; }
+  function pageTitle(r) {
+    if (r.page === 'admin') return 'Administration';
+    if (r.page === 'variants') return r.args[0] ? 'Variante' : 'Mes variantes';
+    return r.args[0] ? 'Suivi de la classe' : 'Mes classes';
+  }
 
   function pageShell(title, subtitle, parent, nav) {
     var back = el('a', { class: 'icon-btn', href: parent, 'aria-label': 'Retour', html: icon('back'), onclick: function (ev) {
@@ -478,6 +509,7 @@
   function renderPage(r, nav) {
     var parent = '#/' + (S.last || 'math');
     if (r.page === 'admin') return renderAdmin(parent, nav);
+    if (r.page === 'variants') return r.args[0] ? renderVariantDetail(Number(r.args[0]), nav) : renderVariants(parent, nav);
     if (r.args[0]) return renderClass(Number(r.args[0]), nav);
     return renderClasses(parent, nav);
   }
@@ -490,7 +522,7 @@
 
     function load() {
       loading(body);
-      api('GET', '/api/admin/users').then(function (res) { state.users = res.users; paint(); }, function (e) { failed(body, e, load); });
+      api('GET', '/api/admin/users').then(function (res) { state.users = res.users; state.defaultLimit = res.defaultLimit; paint(); }, function (e) { failed(body, e, load); });
     }
     function act(promise, ok) {
       return promise.then(function (res) { if (ok) toast(ok); return res; }, function (e) { toast(errText(e), 4500); throw e; });
@@ -511,6 +543,12 @@
       body.replaceChildren(el('div', { class: 'filters' }, chips), list);
     }
 
+    /** « Variantes : 3 aujourd'hui sur 10 · 25 au total » */
+    function variantStat(x) {
+      var limit = x.role === 'admin' ? null : (x.variantLimit === null ? state.defaultLimit : x.variantLimit);
+      return 'Variantes : ' + x.variantsToday + ' aujourd\'hui' + (limit === null ? ' (sans limite)' : ' sur ' + limit + (x.variantLimit === null ? ' (limite par défaut)' : '')) + ' · ' + x.variantsTotal + ' en historique';
+    }
+
     function userCard(x) {
       var created = new Date(x.createdAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
       var statusBadge = x.status === 'pending' ? el('span', { class: 'badge warn' }, 'En attente') : x.status === 'rejected' ? el('span', { class: 'badge bad' }, 'Refusé') : null;
@@ -519,7 +557,8 @@
           el('span', { class: 'avatar' }, initial(x.username)),
           el('div', { class: 'ubody' },
             el('div', { class: 'uname' }, el('b', null, x.username), x.self ? el('span', { class: 'badge' }, 'Vous') : null, statusBadge),
-            el('small', null, ROLE_LABEL[x.role] + ' · inscrit le ' + created + ' · connecté ' + relTime(x.lastLoginAt)))));
+            el('small', null, ROLE_LABEL[x.role] + ' · inscrit le ' + created + ' · connecté ' + relTime(x.lastLoginAt)),
+            x.role !== 'student' && x.status === 'approved' ? el('small', { class: 'vstat' }, variantStat(x)) : null)));
       if (x.self) return card;
       var row = el('div', { class: 'uact' });
       var reload = function () { return load(); };
@@ -541,7 +580,24 @@
           if (!confirm('Changer le profil de « ' + x.username + ' » en « ' + ROLE_LABEL[sel.value].toLowerCase() + ' » ?')) { sel.value = x.role; return; }
           act(api('POST', base + '/role', { role: sel.value }), 'Profil modifié').then(reload, function () { sel.value = x.role; });
         });
-        row.append(sel,
+        row.append(sel);
+        if (x.role === 'teacher') {
+          // limite de variantes par jour : « Défaut » ou une valeur choisie par l'admin (les valeurs hors liste sont ajoutées)
+          var steps = [5, 10, 15, 20, 30, 50, 100];
+          if (x.variantLimit !== null && steps.indexOf(x.variantLimit) < 0 && x.variantLimit !== 0) steps.push(x.variantLimit);
+          steps.sort(function (a, b) { return a - b; });
+          var lim = el('select', { class: 'yearsel small', 'aria-label': 'Variantes par jour pour ' + x.username },
+            el('option', { value: 'default' }, 'Limite par défaut (' + state.defaultLimit + ')'),
+            steps.map(function (n) { return el('option', { value: String(n) }, n + ' variantes par jour'); }),
+            el('option', { value: '0' }, 'Variantes désactivées'));
+          lim.value = x.variantLimit === null ? 'default' : String(x.variantLimit);
+          lim.addEventListener('change', function () {
+            var next = lim.value === 'default' ? null : Number(lim.value);
+            act(api('POST', base + '/variant-limit', { limit: next }), 'Limite modifiée').then(reload, function () { lim.value = x.variantLimit === null ? 'default' : String(x.variantLimit); });
+          });
+          row.append(lim);
+        }
+        row.append(
           el('button', { class: 'btn small', type: 'button', onclick: function () {
             if (!confirm('Créer un mot de passe temporaire pour « ' + x.username + ' » ? Ses appareils seront déconnectés.')) return;
             act(api('POST', base + '/reset-password')).then(function (res) { tempBox[x.id] = res.password; paint(); });
@@ -678,6 +734,226 @@
     return out;
   }
 
+  /* ---------- Variantes d'exercices : création, historique, PDF ----------
+     Les variantes sont créées et enregistrées par le service (réservé aux profs et à l'admin).
+     Chaque compte a une limite par jour (10 par défaut) que l'administrateur peut changer. */
+  var VLEVELS = [
+    { id: 'easier', label: 'Plus facile', short: 'facile' },
+    { id: 'similar', label: 'Similaire', short: 'similaire' },
+    { id: 'harder', label: 'Plus difficile', short: 'difficile' }
+  ];
+  var vLevel = function (id) { return VLEVELS.filter(function (l) { return l.id === id; })[0] || VLEVELS[1]; };
+  var canVariants = function () { return Boolean(A.backend && A.variants && A.variants.allowed && !A.offline); };
+  var limitReached = function () { return A.variants.limit !== null && A.variants.used >= A.variants.limit; };
+
+  function quotaText() {
+    var v = A.variants;
+    if (v.limit === null) return 'Aucune limite de variantes pour votre compte.';
+    if (v.limit === 0) return 'La création de variantes est désactivée pour votre compte. Contactez l\'administrateur.';
+    var base = v.used + ' variante' + (v.used > 1 ? 's' : '') + ' créée' + (v.used > 1 ? 's' : '') + ' aujourd\'hui, sur ' + v.limit + ' autorisée' + (v.limit > 1 ? 's' : '') + '. ';
+    return base + (v.used >= v.limit ? 'Limite atteinte : contactez l\'administrateur pour en créer davantage.' : 'Besoin de plus ? Contactez l\'administrateur.');
+  }
+  function updateQuota(q) {
+    if (!q) return;
+    A.variants.used = q.used;
+    A.variants.limit = q.limit;
+  }
+  function exerciseOf(id) {
+    var d = U.data();
+    return d && d.pc ? d.pc.exercises.filter(function (e) { return e.id === id; })[0] : null;
+  }
+  function exerciseLabel(id) {
+    var e = exerciseOf(id);
+    return e ? 'BFEM ' + e.year + ' · ' + e.label + (e.session ? ' (' + e.session + ')' : '') : id;
+  }
+  var dateText = function (iso) { return new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+
+  /** Télécharge le PDF d'une variante enregistrée. */
+  function downloadPdf(v, btn) {
+    var label = btn.lastChild.textContent;
+    btn.disabled = true;
+    btn.lastChild.textContent = 'Préparation du PDF…';
+    var e = exerciseOf(v.exerciseId);
+    var name = 'variante-pc-' + (e ? e.year + '-' + U.norm(e.label).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : v.exerciseId) + '-' + vLevel(v.level).short + '.pdf';
+    fetch('/api/variants/' + v.id + '/pdf', { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || "Le PDF n'a pas pu être créé."); });
+      return r.blob();
+    }).then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var a = el('a', { href: url, download: name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      toast('PDF téléchargé');
+    }).catch(function (err) {
+      toast(offlineError(err) ? 'Le service est injoignable. Vérifiez votre connexion.' : err.message, 4500);
+    }).then(function () {
+      btn.disabled = false;
+      btn.lastChild.textContent = label;
+    });
+  }
+
+  /** Carte d'une variante : énoncé, corrigé, PDF, suppression. opts : { onAgain, onDeleted, showSource }. */
+  function variantCard(v, opts) {
+    var L = vLevel(v.level);
+    var sol = el('div', { class: 'vsol', hidden: true },
+      el('p', { class: 'vwarn' }, 'Corrigé écrit par une IA : vérifiez-le avec votre professeur.'),
+      el('div', { class: 'vtext' }, v.solution));
+    var solBtn = el('button', { class: 'btn', type: 'button', 'aria-expanded': 'false', onclick: function () {
+      var open = sol.hidden;
+      sol.hidden = !open;
+      solBtn.setAttribute('aria-expanded', String(open));
+      solBtn.textContent = open ? 'Masquer le corrigé' : 'Afficher le corrigé';
+    } }, 'Afficher le corrigé');
+    var pdfBtn = el('button', { class: 'btn primary', type: 'button', onclick: function () { downloadPdf(v, pdfBtn); } },
+      el('span', { html: icon('download') }), 'Télécharger en PDF');
+    var actions = el('div', { class: 'vact' }, pdfBtn, solBtn, sol);
+    if (opts && opts.onAgain) {
+      var again = el('button', { class: 'btn', type: 'button', disabled: limitReached(), onclick: function () { opts.onAgain(v.level); } },
+        el('span', { html: icon('refresh') }), 'Créer une autre version');
+      actions.append(again);
+    }
+    actions.append(el('button', { class: 'btn danger', type: 'button', onclick: function () {
+      if (!confirm('Supprimer cette variante de votre historique ? Elle comptera toujours dans la limite du jour.')) return;
+      api('DELETE', '/api/variants/' + v.id).then(function () {
+        A.variants.total = Math.max(0, (A.variants.total || 1) - 1);
+        toast('Variante supprimée');
+        if (opts && opts.onDeleted) opts.onDeleted(v);
+      }, function (e) { toast(errText(e), 4500); });
+    } }, 'Supprimer'));
+    return el('article', { class: 'vcard' },
+      el('div', { class: 'vtop' }, el('span', { class: 'badge' }, 'Variante ' + L.short), el('span', { class: 'vdate' }, dateText(v.createdAt))),
+      el('h4', null, v.title),
+      v.points ? el('p', { class: 'vpts' }, v.points) : null,
+      opts && opts.showSource ? el('p', { class: 'vsrc' }, 'D\'après ', el('a', { href: sourceHash(v.exerciseId) }, exerciseLabel(v.exerciseId))) : null,
+      el('div', { class: 'vtext' }, v.statement),
+      actions,
+      el('p', { class: 'vnote' }, 'Variante créée par une IA et enregistrée dans votre historique.'));
+  }
+  function sourceHash(exerciseId) {
+    var e = exerciseOf(exerciseId);
+    return e ? '#/pc/y/' + e.year + '/e/' + exerciseId : '#/pc';
+  }
+
+  /** Section « Variante » sous l'énoncé d'un exercice de physique-chimie (null si non autorisé). */
+  function variantSection(e) {
+    if (!canVariants()) return null;
+    var sec = el('section', { class: 'variant', id: 'v-variant', 'aria-labelledby': 'var-h' },
+      el('h3', { id: 'var-h' }, 'Variante de cet exercice'),
+      el('p', { class: 'vhint' }, 'Créez un nouvel exercice sur le même thème, avec son corrigé. Chaque variante est enregistrée dans votre historique.'));
+    var row = el('div', { class: 'lvs', role: 'group', 'aria-label': 'Niveau de la variante' });
+    var quota = el('p', { class: 'vquota' });
+    var out = el('div', { class: 'vout', 'aria-live': 'polite' });
+    var hist = el('div', { class: 'vhist' });
+    sec.append(row, quota, out, hist);
+    var st = { busy: false, saved: [] };
+
+    var paintQuota = function () { quota.textContent = quotaText(); quota.classList.toggle('warn', limitReached()); };
+    function paintRow() {
+      row.replaceChildren.apply(row, VLEVELS.map(function (L) {
+        return el('button', { class: 'lv', type: 'button', disabled: st.busy || limitReached(), onclick: function () { create(L.id); } }, L.label);
+      }));
+    }
+    function paintHist() {
+      hist.replaceChildren();
+      if (!st.saved.length) return;
+      hist.append(el('h4', null, 'Vos variantes de cet exercice'));
+      st.saved.forEach(function (v) {
+        hist.append(el('button', { class: 'hrow', type: 'button', onclick: function () { show(v); out.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+          el('span', { class: 'badge' }, vLevel(v.level).short), el('span', { class: 'ht' }, v.title), el('small', null, dateText(v.createdAt))));
+      });
+      hist.append(el('a', { class: 'linkbtn', href: '#/variants' }, 'Voir tout l\'historique'));
+    }
+    function show(v) {
+      out.replaceChildren(variantCard(v, {
+        onAgain: create,
+        onDeleted: function (gone) {
+          st.saved = st.saved.filter(function (x) { return x.id !== gone.id; });
+          out.replaceChildren();
+          paintHist();
+        }
+      }));
+    }
+    function showError(msg) {
+      out.replaceChildren(el('div', { class: 'verr', role: 'alert' }, el('p', null, msg)));
+    }
+    function create(level) {
+      if (st.busy) return;
+      if (!navigator.onLine) { showError('Pas de connexion. Pour créer une variante, il faut internet.'); return; }
+      st.busy = true;
+      paintRow();
+      var sub = el('span', { class: 'sub' }, 'Cela prend en général 10 à 30 secondes.');
+      var box = el('div', { class: 'vloading', role: 'status' }, el('span', { class: 'spin', 'aria-hidden': 'true' }),
+        el('div', null, el('b', null, 'Création de la variante « ' + vLevel(level).label.toLowerCase() + ' »'), sub));
+      out.replaceChildren(box);
+      setTimeout(function () { if (box.isConnected) sub.textContent = "C'est un peu plus long que d'habitude, le service a pu s'endormir."; }, 25000);
+      api('POST', '/api/variant', { id: e.id, level: level }, 100000).then(function (res) {
+        updateQuota(res.quota);
+        A.variants.total = (A.variants.total || 0) + 1;
+        st.saved.unshift(res.variant);
+        st.busy = false;
+        paintQuota(); paintRow(); paintHist();
+        if (sec.isConnected) show(res.variant); else toast('Variante prête, dans votre historique.', 4000);
+      }, function (err) {
+        st.busy = false;
+        if (err.data && err.data.quota) updateQuota(err.data.quota);
+        if (err.status === 401) { sessionLost(); return; }
+        paintQuota(); paintRow();
+        if (sec.isConnected) showError(errText(err));
+      });
+    }
+
+    paintQuota(); paintRow();
+    api('GET', '/api/variants?exercise=' + encodeURIComponent(e.id)).then(function (res) { st.saved = res.variants; paintHist(); }, function () { /* l'historique se chargera plus tard */ });
+    return sec;
+  }
+
+  /* ---- Page « Mes variantes » : historique complet ---- */
+  function renderVariants(parent, nav) {
+    var body = pageShell('Mes variantes', 'Toutes vos variantes enregistrées', parent, nav);
+    function load() {
+      loading(body);
+      api('GET', '/api/variants').then(function (res) { paint(res.variants); }, function (e) { failed(body, e, load); });
+    }
+    function paint(list) {
+      A.variants.total = list.length;
+      var kids = [el('p', { class: 'muted vquota' + (limitReached() ? ' warn' : ''), style: 'margin-top:16px' }, quotaText())];
+      if (!list.length) {
+        kids.push(el('div', { class: 'empty' }, el('b', null, 'Aucune variante pour le moment'),
+          el('span', null, 'Ouvrez un exercice de physique-chimie et choisissez « Plus facile », « Similaire » ou « Plus difficile ».'),
+          el('div', null, el('a', { class: 'btn', href: '#/pc' }, 'Aller à la physique-chimie'))));
+      } else {
+        var cards = el('div', { class: 'cards', style: 'margin-top:12px' });
+        list.forEach(function (v) {
+          cards.append(el('a', { class: 'ccard vlink', href: '#/variants/' + v.id },
+            el('div', null,
+              el('small', null, exerciseLabel(v.exerciseId) + ' · ' + dateText(v.createdAt)),
+              el('b', null, v.title),
+              el('span', { class: 'badge' }, 'Variante ' + vLevel(v.level).short)),
+            el('span', { class: 'chev', html: icon('chev') })));
+        });
+        kids.push(cards);
+      }
+      body.replaceChildren.apply(body, kids);
+    }
+    load();
+  }
+
+  function renderVariantDetail(id, nav) {
+    var body = pageShell('Variante', null, '#/variants', nav);
+    function load() {
+      loading(body);
+      api('GET', '/api/variants/' + id).then(function (res) {
+        body.replaceChildren(el('div', { style: 'margin-top:16px' }, variantCard(res.variant, {
+          showSource: true,
+          onDeleted: function () { U.go('#/variants'); }
+        })));
+      }, function (e) { failed(body, e, load); });
+    }
+    load();
+  }
+
   /* ---------- Interface publique pour app.js ---------- */
   window.BFEM_ACCOUNT = {
     init: init,
@@ -685,7 +961,8 @@
     renderPage: renderPage,
     pageTitle: pageTitle,
     canOpenPage: canOpenPage,
-    canVariants: function () { return Boolean(A.backend && A.variants && A.variants.allowed && !A.offline); },
+    canVariants: canVariants,
+    variantSection: variantSection,
     isSynced: synced,
     onProgress: onProgress,
     onReset: onReset,
