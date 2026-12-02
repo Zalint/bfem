@@ -91,7 +91,7 @@
 
   /* ---------- État enregistré ---------- */
   var KEY = 'bfem:v1';
-  var S = { done: {}, fav: {}, zoom: 1, view: 'chap', last: 'math', hint: 0 };
+  var S = { done: {}, fav: {}, zoom: 1, view: 'chap', last: 'math', hint: 0, theme: 'light' };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (_) { /* navigation privée */ }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_) { /* ignoré */ } }
   var doneIn = function (list) { return list.filter(function (e) { return S.done[e.id]; }).length; };
@@ -729,9 +729,26 @@
   $('sheet-close').addEventListener('click', function () { sheet.close(); });
   sheet.addEventListener('click', function (ev) { if (ev.target === sheet) sheet.close(); });
 
+  /* Apparence : Clair (par défaut), Sombre ou Auto (suit le téléphone) */
+  var darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+  function applyTheme() {
+    var t = S.theme === 'auto' ? (darkQuery.matches ? 'dark' : 'light') : (S.theme === 'dark' ? 'dark' : 'light');
+    document.documentElement.dataset.theme = t;
+  }
+  function paintTheme() {
+    var seg = $('theme-seg');
+    seg.replaceChildren.apply(seg, [['light', 'Clair'], ['dark', 'Sombre'], ['auto', 'Auto']].map(function (t) {
+      return el('button', { type: 'button', 'aria-pressed': String((S.theme || 'light') === t[0]),
+        onclick: function () { S.theme = t[0]; save(); applyTheme(); paintTheme(); } }, t[1]);
+    }));
+  }
+  if (darkQuery.addEventListener) darkQuery.addEventListener('change', function () { if (S.theme === 'auto') applyTheme(); });
+  applyTheme();
+
   function mo(bytes) { return Math.round(bytes / 1048576) + ' Mo'; }
 
   function refreshSheet() {
+    paintTheme();
     $('off-size').textContent = mo(META.bytes);
     $('sec-offline').hidden = !canCache;
     var done = doneIn(Array.from(BYID.values()));

@@ -1,7 +1,7 @@
 /* Annales BFEM : feuille de style, pensée d'abord pour le téléphone */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f2f6f7;
   --surface: #ffffff;
   --text: #12282e;
@@ -26,22 +26,23 @@
 body[data-sub="pc"]  { --acc: #c2410c; --acc-ink: #c2410c; --acc-soft: #ffedd5; --bar: #7c2d12; }
 body[data-sub="svt"] { --acc: #15803d; --acc-ink: #15803d; --acc-soft: #dcfce7; --bar: #14532d; }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d1418;
-    --surface: #152127;
-    --text: #e8f0f2;
-    --muted: #9db2b9;
-    --border: #25373f;
-    --ok: #22c55e;
-    --star: #fbbf24;
-    --danger: #f87171;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .4);
-    --acc: #0e7490; --acc-ink: #67d4ec; --acc-soft: #12323b; --bar: #0b2a33;
-  }
-  body[data-sub="pc"]  { --acc: #c2410c; --acc-ink: #fdba74; --acc-soft: #3a2116; --bar: #34170a; }
-  body[data-sub="svt"] { --acc: #15803d; --acc-ink: #86efac; --acc-soft: #14301f; --bar: #0e2a19; }
+/* Thème sombre : choisi dans les réglages (Clair par défaut, Sombre ou Auto).
+   Le script du <head> et app.js posent data-theme="light" ou "dark" sur <html>. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d1418;
+  --surface: #152127;
+  --text: #e8f0f2;
+  --muted: #9db2b9;
+  --border: #25373f;
+  --ok: #22c55e;
+  --star: #fbbf24;
+  --danger: #f87171;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+  --acc: #0e7490; --acc-ink: #67d4ec; --acc-soft: #12323b; --bar: #0b2a33;
 }
+:root[data-theme="dark"] body[data-sub="pc"]  { --acc: #c2410c; --acc-ink: #fdba74; --acc-soft: #3a2116; --bar: #34170a; }
+:root[data-theme="dark"] body[data-sub="svt"] { --acc: #15803d; --acc-ink: #86efac; --acc-soft: #14301f; --bar: #0e2a19; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; }
@@ -311,6 +312,9 @@ body.viewing .tabbar { display: none; }
   animation: shimmer 1.2s linear infinite;
   min-height: 120px;
 }
+[data-theme="dark"] .pg.loading img {
+  background: linear-gradient(100deg, #1d2c33 30%, #26373f 50%, #1d2c33 70%) 0 0 / 200% 100%;
+}
 @keyframes shimmer { to { background-position: -200% 0; } }
 .pg-err {
   padding: 28px 18px; text-align: center; color: var(--muted);
@@ -373,6 +377,7 @@ body.viewing .tabbar { display: none; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; background: var(--surface); padding: 8px 0; z-index: 1; }
 .sheet-head h2 { font-size: 20px; }
 .sheet-head .icon-btn:active { background: var(--border); }
+.sheet .seg { margin: 10px 0 0; }
 .sheet section { padding: 16px 0; border-top: 1px solid var(--border); }
 .sheet section:first-of-type { border-top: 0; }
 .sheet h3 { font-size: 16px; margin-bottom: 6px; }

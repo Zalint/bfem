@@ -8,6 +8,7 @@ Application web statique pour réviser avec les annales du BFEM (Sénégal), de 
 - Ouvrir un énoncé en plein écran, le zoomer (pincer, toucher deux fois ou boutons + et −), passer à l'exercice précédent ou suivant (boutons ou balayage).
 - Marquer un exercice comme fait, le garder en favori, suivre sa progression par matière et par chapitre.
 - Partager le lien d'un exercice, par exemple sur WhatsApp.
+- Choisir l'apparence dans le bouton « i » : clair par défaut, sombre ou automatique (suit le téléphone).
 - Télécharger tous les énoncés (environ 18 Mo) depuis le bouton « i » pour réviser sans internet, puis installer l'application sur l'écran d'accueil.
 
 La progression et les favoris restent sur l'appareil (stockage local du navigateur). Aucune donnée n'est envoyée.

@@ -13,6 +13,14 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="BFEM">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script>
+/* Thème posé avant l'affichage pour éviter un éclair clair ou sombre. Clair par défaut. */
+try {
+  var t = (JSON.parse(localStorage.getItem('bfem:v1') || '{}')).theme || 'light';
+  if (t === 'auto') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t;
+} catch (e) { document.documentElement.dataset.theme = 'light'; }
+</script>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body data-sub="math">
@@ -62,6 +70,11 @@
       <h2 id="sheet-title">Infos et réglages</h2>
       <button class="icon-btn" id="sheet-close" type="button" aria-label="Fermer"></button>
     </div>
+
+    <section id="sec-theme">
+      <h3>Apparence</h3>
+      <div class="seg" id="theme-seg" role="group" aria-label="Apparence"></div>
+    </section>
 
     <section id="sec-offline">
       <h3>Réviser sans internet</h3>
