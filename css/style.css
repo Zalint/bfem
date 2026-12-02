@@ -341,13 +341,15 @@ body.viewing .tabbar { display: none; }
   box-shadow: 0 4px 16px rgba(0, 0, 0, .22);
   z-index: 3;
 }
+.zoom { transition: opacity .2s; }
+.zoom.away { opacity: 0; pointer-events: none; }
 .zoom button { min-width: 48px; height: 48px; display: grid; place-items: center; border-radius: 24px; }
 .zoom button:active { background: var(--acc-soft); }
 .zoom .zval { min-width: 58px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 .vfoot {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 4;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(var(--cols, 4), 1fr);
   padding: 6px 6px calc(6px + var(--safe-b));
   background: var(--surface); border-top: 1px solid var(--border);
 }
@@ -393,6 +395,51 @@ body.viewing .tabbar { display: none; }
 .btn.primary { background: var(--acc); border-color: var(--acc); color: #fff; width: 100%; }
 .btn.danger { color: var(--danger); }
 .btn:disabled { opacity: .6; }
+
+/* ---------- Variante d'exercice ---------- */
+.variant { margin-top: 26px; padding-top: 4px; border-top: 1px solid var(--border); }
+.variant h3 { font-size: 18px; margin: 14px 0 2px; }
+.vhint { font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+.lvs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.lv {
+  position: relative; min-height: 56px; padding: 6px 4px;
+  border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
+  font-size: 14px; font-weight: 700; line-height: 1.2; text-align: center;
+}
+.lv:active { background: var(--acc-soft); }
+.lv[aria-pressed="true"] { background: var(--acc); border-color: var(--acc); color: #fff; }
+.lv.has::after {
+  content: ""; position: absolute; top: 7px; right: 8px; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--ok);
+}
+.lv:disabled { opacity: .55; }
+.vout { margin-top: 14px; }
+.vloading, .verr {
+  display: flex; align-items: center; gap: 14px; padding: 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+}
+.vloading b { display: block; }
+.vloading .sub { display: block; font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+.spin {
+  width: 28px; height: 28px; flex: none; border-radius: 50%;
+  border: 3px solid var(--acc-soft); border-top-color: var(--acc);
+  animation: spin .9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.verr { flex-direction: column; align-items: stretch; gap: 0; border-color: var(--danger); }
+.verr .btn { margin-top: 10px; }
+.vcard { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; box-shadow: var(--shadow); }
+.vtop { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.vdate { font-size: 12.5px; color: var(--muted); }
+.vcard h4 { font-size: 18px; line-height: 1.3; margin: 0; }
+.vpts { font-size: 14px; font-weight: 700; color: var(--acc-ink); margin: 2px 0 10px; }
+.vtext { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.6; }
+.vact { display: grid; gap: 8px; margin-top: 16px; }
+.vact .btn { width: 100%; margin-top: 0; }
+.vact .btn .ic { width: 20px; height: 20px; }
+.vsol { padding: 14px; border-radius: 12px; background: var(--acc-soft); }
+.vwarn { font-size: 13px; font-weight: 650; margin-bottom: 8px; color: var(--acc-ink); }
+.vnote { font-size: 12.5px; color: var(--muted); margin-top: 12px; }
 
 /* ---------- Message court ---------- */
 .toast {

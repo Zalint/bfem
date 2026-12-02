@@ -1,0 +1,19 @@
+# Service des variantes d'exercices de physique-chimie (dossier server/).
+# Le site statique (annales) est un service Render séparé : il n'est pas décrit ici.
+# La clé OpenAI se saisit dans le tableau de bord Render (Environment), jamais dans ce fichier.
+services:
+  - type: web
+    name: bfem-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/index.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-5.5
+      - key: ALLOWED_ORIGINS
+        value: https://bfem.onrender.com

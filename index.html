@@ -55,10 +55,11 @@ try {
     <button type="button" id="z-val" class="zval" aria-label="Revenir à la taille d'origine">100 %</button>
     <button type="button" id="z-in" aria-label="Agrandir"></button>
   </div>
-  <footer class="vfoot">
+  <footer class="vfoot" id="v-foot">
     <button type="button" id="v-prev"></button>
     <button type="button" id="v-done" aria-pressed="false"></button>
     <button type="button" id="v-fav" aria-pressed="false"></button>
+    <button type="button" id="v-var" hidden></button>
     <button type="button" id="v-next"></button>
   </footer>
 </div>
@@ -94,6 +95,7 @@ try {
       <h3>Ma progression</h3>
       <p id="prog-text"></p>
       <button class="btn danger" id="reset-btn" type="button">Effacer ma progression</button>
+      <button class="btn" id="var-clear" type="button" hidden>Effacer les variantes enregistrées</button>
     </section>
 
     <section class="about">
@@ -115,6 +117,7 @@ try {
 <noscript><p class="noscript">Cette application a besoin de JavaScript pour fonctionner.</p></noscript>
 
 <script src="data/data.js"></script>
+<script src="js/config.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

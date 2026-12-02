@@ -1,10 +1,10 @@
 /* Service worker : l'application fonctionne sans connexion.
    - Code et données : réseau d'abord (toujours à jour), copie locale en secours.
    - Images des énoncés : copie locale d'abord, gardée dans un cache séparé. */
-const SHELL = 'bfem-shell-v1';
+const SHELL = 'bfem-shell-v2';
 const IMAGES = 'bfem-img-v1';
 const SHELL_FILES = [
-  './', 'index.html', 'css/style.css', 'js/app.js', 'data/data.js',
+  './', 'index.html', 'css/style.css', 'js/config.js', 'js/app.js', 'data/data.js',
   'manifest.webmanifest', 'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png'
 ];
 

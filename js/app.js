@@ -30,6 +30,9 @@
     math: '<path d="M3 13l3-2 4 9 6-16h5"/>',
     flask: '<path d="M9 3h6M10 3v6.5L4.7 18.2A2 2 0 0 0 6.4 21h11.2a2 2 0 0 0 1.7-2.8L14 9.5V3M7.5 15h9"/>',
     phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/>',
+    sparkle: '<path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="m19 15 .7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/>',
+    download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+    refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
     leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10z"/><path d="M2 21c0-3 1.9-5.4 5.1-6C9.5 14.5 12 13 13 12"/>'
   };
   function icon(name, cls) {
@@ -488,6 +491,10 @@
   $('z-in').innerHTML = icon('plus');
   $('v-prev').innerHTML = icon('left') + '<span>Précédent</span>';
   $('v-next').innerHTML = icon('right') + '<span>Suivant</span>';
+  $('v-var').innerHTML = icon('sparkle') + '<span>Variante</span>';
+  $('v-var').addEventListener('click', function () {
+    if (AV && AV.sec.isConnected) AV.sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   $('sheet-close').innerHTML = icon('close');
   $('v-tip-ic').innerHTML = icon('phone');
   $('v-tip-x').innerHTML = icon('close');
@@ -522,6 +529,10 @@
       return el('a', { class: 'tag' + (t === e.tags[0] ? ' main' : ''), href: build({ sub: e.sub, ctx: 'c', val: t }),
         onclick: function (ev) { ev.preventDefault(); viewer.fromBase = false; go(build({ sub: e.sub, ctx: 'c', val: t }), true); } }, c ? c.title : t);
     })));
+    var withVariant = variantEnabled(e);
+    $('v-var').hidden = !withVariant;
+    $('v-foot').style.setProperty('--cols', withVariant ? '5' : '4');
+    if (withVariant) V.meta.append(buildVariantSection(e)); else AV = null;
     V.meta.append(el('p', { class: 'src' }, 'Source : Le Funambule, Synthèse 2023, page ' + e.images.map(function (i) { return i.page; }).join(' et ') + ' du fascicule.'));
 
     setZoomValue(S.zoom || 1);
@@ -567,7 +578,7 @@
     var done = !!S.done[id], fav = !!S.fav[id];
     var bd = $('v-done'), bf = $('v-fav');
     bd.setAttribute('aria-pressed', String(done));
-    bd.innerHTML = icon('check') + '<span>' + (done ? 'Fait' : 'Marquer fait') + '</span>';
+    bd.innerHTML = icon('check') + '<span>' + 'Fait</span>';
     bf.setAttribute('aria-pressed', String(fav));
     bf.innerHTML = icon('star') + '<span>' + (fav ? 'Favori' : 'Favori') + '</span>';
   }
@@ -631,6 +642,11 @@
   $('z-in').addEventListener('click', function () { zoomAt(zoom * 1.3); persistZoom(); });
   $('z-out').addEventListener('click', function () { zoomAt(zoom / 1.3); persistZoom(); });
   V.zval.addEventListener('click', function () { zoomAt(1); persistZoom(); });
+
+  // le bouton de zoom ne sert qu'à l'image : on le cache quand on lit la suite
+  V.scroll.addEventListener('scroll', function () {
+    document.querySelector('.zoom').classList.toggle('away', V.scroll.scrollTop > V.pages.offsetHeight - 60);
+  }, { passive: true });
 
   // gestes : pincer, double toucher, balayer
   (function () {
@@ -696,6 +712,172 @@
     else if (ev.key === '-') { zoomAt(zoom / 1.3); persistZoom(); }
   });
 
+  /* ---------- Variantes d'exercices (physique-chimie) ----------
+     Le service (dossier server/) détient la clé OpenAI et crée la variante.
+     Les variantes créées sont gardées 7 jours dans le stockage local de l'appareil
+     (localStorage : plus de place qu'un cookie et rien n'est envoyé à chaque requête). */
+  var API = String((window.BFEM_CONFIG || {}).apiUrl || '').replace(/\/+$/, '');
+  var VLEVELS = [
+    { id: 'easier', label: 'Plus facile', short: 'facile' },
+    { id: 'similar', label: 'Similaire', short: 'similaire' },
+    { id: 'harder', label: 'Plus difficile', short: 'difficile' }
+  ];
+  var VKEY = 'bfem:variants:v1', VTTL = 7 * 24 * 3600 * 1000, VMAX = 40;
+  var vbusy = {};      // identifiant d'exercice -> niveau en cours de création
+  var AV = null;       // section de variante actuellement affichée : { id, sec, row, out, level }
+
+  function vRead() {
+    var o = {};
+    try { o = JSON.parse(localStorage.getItem(VKEY) || '{}') || {}; } catch (_) { o = {}; }
+    var now = Date.now();
+    Object.keys(o).forEach(function (k) { if (!o[k] || !o[k].v || now - o[k].t > VTTL) delete o[k]; });
+    return o;
+  }
+  function vWrite(o) {
+    Object.keys(o).sort(function (a, b) { return o[b].t - o[a].t; }).slice(VMAX).forEach(function (k) { delete o[k]; });
+    try { localStorage.setItem(VKEY, JSON.stringify(o)); } catch (_) { /* stockage plein ou bloqué */ }
+  }
+  function vGet(id, level) { return vRead()[id + '|' + level] || null; }
+  function vPut(id, level, data) { var o = vRead(); o[id + '|' + level] = { t: Date.now(), v: data }; vWrite(o); }
+  function vCount() { return Object.keys(vRead()).length; }
+  vWrite(vRead());     // supprime tout de suite les variantes de plus de 7 jours
+
+  function variantEnabled(e) { return !!API && e.sub === 'pc'; }
+  function vLevel(id) { return VLEVELS.filter(function (l) { return l.id === id; })[0]; }
+
+  function buildVariantSection(e) {
+    var sec = el('section', { class: 'variant', id: 'v-variant', 'aria-labelledby': 'var-h' },
+      el('h3', { id: 'var-h' }, 'Variante de cet exercice'),
+      el('p', { class: 'vhint' }, 'Créez un nouvel exercice sur le même thème, avec son corrigé.'));
+    var row = el('div', { class: 'lvs', role: 'group', 'aria-label': 'Niveau de la variante' });
+    var out = el('div', { class: 'vout', 'aria-live': 'polite' });
+    sec.append(row, out);
+    AV = { id: e.id, sec: sec, row: row, out: out, level: null };
+    paintLevels();
+    if (vbusy[e.id]) showLoading(vbusy[e.id]);
+    return sec;
+  }
+
+  function paintLevels() {
+    if (!AV) return;
+    var id = AV.id, busy = !!vbusy[id];
+    AV.row.replaceChildren.apply(AV.row, VLEVELS.map(function (L) {
+      return el('button', {
+        class: 'lv' + (vGet(id, L.id) ? ' has' : ''), type: 'button', disabled: busy,
+        'aria-pressed': String(AV.level === L.id),
+        onclick: function () { chooseLevel(id, L.id); }
+      }, L.label);
+    }));
+  }
+
+  function chooseLevel(id, level) {
+    if (!AV || AV.id !== id) return;
+    AV.level = level;
+    var saved = vGet(id, level);
+    if (saved) showResult(level, saved); else generate(id, level);
+  }
+
+  function showLoading(level) {
+    var L = vLevel(level), sub = el('span', { class: 'sub' }, 'Cela prend en général 10 à 30 secondes.');
+    var box = el('div', { class: 'vloading', role: 'status' },
+      el('span', { class: 'spin', 'aria-hidden': 'true' }),
+      el('div', null, el('b', null, 'Création de la variante « ' + L.label.toLowerCase() + ' »'), sub));
+    AV.out.replaceChildren(box);
+    setTimeout(function () { if (box.isConnected) sub.textContent = "C'est un peu plus long que d'habitude, la première demande réveille le service."; }, 25000);
+  }
+
+  function showError(msg, id, level) {
+    if (!AV || AV.id !== id) return;
+    paintLevels();
+    AV.out.replaceChildren(el('div', { class: 'verr', role: 'alert' }, el('p', null, msg),
+      el('button', { class: 'btn', type: 'button', onclick: function () { generate(id, level); } }, 'Réessayer')));
+  }
+
+  function generate(id, level) {
+    if (vbusy[id]) return;
+    if (!navigator.onLine) { showError("Pas de connexion. Pour créer une variante, il faut internet.", id, level); return; }
+    vbusy[id] = level;
+    paintLevels();
+    showLoading(level);
+    var ctl = new AbortController();
+    var timer = setTimeout(function () { ctl.abort(); }, 100000);
+    fetch(API + '/api/variant', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: id, level: level }), signal: ctl.signal
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error(j.error || 'Le service ne répond pas pour le moment.');
+        return j;
+      });
+    }).then(function (j) {
+      vPut(id, level, j);
+      delete vbusy[id];
+      clearTimeout(timer);
+      if (AV && AV.id === id && AV.sec.isConnected) { AV.level = level; showResult(level, vGet(id, level)); }
+      if (!(viewer.open && viewer.id === id)) toast('Variante prête. Rouvrez l\'exercice pour la voir.', 4000);
+    }).catch(function (err) {
+      delete vbusy[id];
+      clearTimeout(timer);
+      var msg = err.name === 'AbortError' ? 'La création a pris trop de temps. Réessayez.'
+        : (err instanceof TypeError ? 'Le service est injoignable. Vérifiez votre connexion et réessayez.' : err.message);
+      showError(msg, id, level);
+    });
+  }
+
+  function showResult(level, rec) {
+    if (!AV) return;
+    var v = rec.v, L = vLevel(level), e = BYID.get(AV.id);
+    paintLevels();
+    var sol = el('div', { class: 'vsol', hidden: true },
+      el('p', { class: 'vwarn' }, 'Corrigé écrit par une IA : vérifiez-le avec votre professeur.'),
+      el('div', { class: 'vtext' }, v.solution));
+    var solBtn = el('button', { class: 'btn', type: 'button', 'aria-expanded': 'false', onclick: function () {
+      var open = sol.hidden;
+      sol.hidden = !open;
+      solBtn.setAttribute('aria-expanded', String(open));
+      solBtn.textContent = open ? 'Masquer le corrigé' : 'Afficher le corrigé';
+    } }, 'Afficher le corrigé');
+    var pdfBtn = el('button', { class: 'btn primary', type: 'button', onclick: function () { downloadPdf(e, level, v, pdfBtn); } },
+      el('span', { html: icon('download') }), 'Télécharger en PDF');
+    var again = el('button', { class: 'btn', type: 'button', onclick: function () { generate(AV.id, level); } },
+      el('span', { html: icon('refresh') }), 'Créer une autre version');
+    var when = new Date(rec.t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    AV.out.replaceChildren(el('article', { class: 'vcard' },
+      el('div', { class: 'vtop' }, el('span', { class: 'badge' }, 'Variante ' + L.short), el('span', { class: 'vdate' }, when)),
+      el('h4', null, v.title),
+      v.points ? el('p', { class: 'vpts' }, v.points) : null,
+      el('div', { class: 'vtext' }, v.statement),
+      el('div', { class: 'vact' }, pdfBtn, solBtn, sol, again),
+      el('p', { class: 'vnote' }, 'Variante créée par une IA, conservée 7 jours sur ce téléphone.')));
+  }
+
+  function downloadPdf(e, level, v, btn) {
+    var L = vLevel(level), label = btn.lastChild.textContent;
+    btn.disabled = true;
+    btn.lastChild.textContent = 'Préparation du PDF…';
+    var slug = norm(e.label).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    fetch(API + '/api/pdf', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: v.title, points: v.points, level: level, source: { year: e.year, label: e.label, session: e.session }, statement: v.statement, solution: v.solution })
+    }).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || "Le PDF n'a pas pu être créé."); });
+      return r.blob();
+    }).then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var a = el('a', { href: url, download: 'variante-pc-' + e.year + '-' + slug + '-' + L.short + '.pdf' });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      toast('PDF téléchargé');
+    }).catch(function (err) {
+      toast(err instanceof TypeError ? 'Le service est injoignable. Vérifiez votre connexion.' : err.message, 4500);
+    }).then(function () {
+      btn.disabled = false;
+      btn.lastChild.textContent = label;
+    });
+  }
+
   /* ---------- Message court ---------- */
   var toastTimer;
   function toast(msg, ms) {
@@ -753,7 +935,11 @@
     $('sec-offline').hidden = !canCache;
     var done = doneIn(Array.from(BYID.values()));
     var favs = Object.keys(S.fav).length;
-    $('prog-text').textContent = done + ' exercice' + (done > 1 ? 's' : '') + ' fait' + (done > 1 ? 's' : '') + ' sur ' + TOTAL + ' · ' + favs + ' favori' + (favs > 1 ? 's' : '') + '. Ces informations restent sur ce téléphone.';
+    $('prog-text').textContent = done + ' exercice' + (done > 1 ? 's' : '') + ' fait' + (done > 1 ? 's' : '') + ' sur ' + TOTAL + ' · ' + favs + ' favori' + (favs > 1 ? 's' : '');
+    var nv = API ? vCount() : 0;
+    if (nv) $('prog-text').textContent += ' · ' + nv + ' variante' + (nv > 1 ? 's' : '') + ' enregistrée' + (nv > 1 ? 's' : '') + ' (7 jours)';
+    $('prog-text').textContent += '. Ces informations restent sur ce téléphone.';
+    $('var-clear').hidden = !nv;
     var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
     $('sec-install').hidden = standalone || !(installEvent || ios);
@@ -825,6 +1011,14 @@
     installEvent.userChoice.finally(function () { installEvent = null; refreshSheet(); });
   });
   window.addEventListener('appinstalled', function () { installEvent = null; });
+
+  $('var-clear').addEventListener('click', function () {
+    if (!confirm('Effacer les variantes enregistrées sur ce téléphone ?')) return;
+    try { localStorage.removeItem(VKEY); } catch (_) { /* ignoré */ }
+    refreshSheet();
+    if (AV && AV.sec.isConnected) { AV.level = null; AV.out.replaceChildren(); paintLevels(); }
+    toast('Variantes effacées');
+  });
 
   $('reset-btn').addEventListener('click', function () {
     if (!confirm('Effacer les exercices faits et les favoris de ce téléphone ?')) return;
